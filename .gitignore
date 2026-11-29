@@ -5,3 +5,4 @@ server/data/*.db-*
 .env
 *.log
 .DS_Store
+scratch-dbg/
