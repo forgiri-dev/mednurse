@@ -50,7 +50,9 @@ export interface Dashboard {
   consentText: string | null;
   consentAt: number | null;
   elder: { name: string; age: number; city: string };
-  caregiver: { name: string; relation: string };
+  patientId: number;
+  viewer: 'admin' | 'caregiver';
+  caregiver: { name: string; relation: string } | null;
   lastActive: number | null;
   elderConnected: boolean;
   demoMode: boolean;

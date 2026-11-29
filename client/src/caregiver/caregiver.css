@@ -6,6 +6,8 @@
 .small { font-size: 0.85rem; }
 .error { color: var(--bad); }
 
+.cg-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-bottom: 12px; }
+.cg-topbar > span:first-child { margin-right: auto; }
 .cg-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
 .cg-head p { margin: 2px 0 0; }
 .cg-head-side { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

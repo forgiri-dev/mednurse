@@ -8,12 +8,22 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, opts: { method?: string; body?: unknown; token?: string | null; timeoutMs?: number } = {}): Promise<T> {
+export interface ApiOptions {
+  method?: string;
+  body?: unknown;
+  token?: string | null;
+  /** Elder device code, sent as X-Device-Code. */
+  code?: string | null;
+  timeoutMs?: number;
+}
+
+export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
   const res = await fetch(path, {
     method: opts.method ?? (opts.body === undefined ? 'GET' : 'POST'),
     headers: {
       ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+      ...(opts.code ? { 'X-Device-Code': opts.code } : {}),
     },
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     signal: AbortSignal.timeout(opts.timeoutMs ?? 8000),
@@ -56,4 +66,37 @@ export function ago(ts: number | null, now: number): string {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
   return `${Math.round(h / 24)} days ago`;
+}
+
+/** The logged-in caregiver or admin for this browser tab. */
+export interface SessionInfo {
+  token: string;
+  role: 'admin' | 'caregiver';
+}
+
+const SESSION_KEY = 'mednurse.session';
+
+export const authSession = {
+  get(): SessionInfo | null {
+    try {
+      const v = sessionStorage.getItem(SESSION_KEY);
+      return v ? (JSON.parse(v) as SessionInfo) : null;
+    } catch {
+      return null;
+    }
+  },
+  set(s: SessionInfo) {
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch { /* ignore */ }
+  },
+  clear() {
+    try { sessionStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+  },
+};
+
+export interface Health {
+  ok: boolean;
+  llm: string;
+  demoMode: boolean;
+  defaultPin: boolean;
+  defaultAdminPin: boolean;
 }

@@ -8,7 +8,7 @@ const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 interface MedForm { name: string; nicknames: string; dose: string; times: string }
 const emptyMed: MedForm = { name: '', nicknames: '', dose: '', times: '' };
 
-export function MedicinesEditor({ medicines, token, onSaved }: { medicines: Medicine[]; token: string; onSaved: () => void }) {
+export function MedicinesEditor({ medicines, token, base, onSaved }: { medicines: Medicine[]; token: string; base: string; onSaved: () => void }) {
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [form, setForm] = useState<MedForm>(emptyMed);
   const [error, setError] = useState('');
@@ -23,8 +23,8 @@ export function MedicinesEditor({ medicines, token, onSaved }: { medicines: Medi
     e.preventDefault();
     const body = { name: form.name, nicknames: list(form.nicknames), dose: form.dose, times: list(form.times) };
     try {
-      if (editing === 'new') await api('/api/medicines', { body, token });
-      else await api(`/api/medicines/${editing}`, { method: 'PUT', body, token });
+      if (editing === 'new') await api(`${base}/medicines`, { body, token });
+      else await api(`${base}/medicines/${editing}`, { method: 'PUT', body, token });
       setEditing(null);
       onSaved();
     } catch (err) {
@@ -34,7 +34,7 @@ export function MedicinesEditor({ medicines, token, onSaved }: { medicines: Medi
 
   const remove = async (m: Medicine) => {
     if (!confirm(`Remove ${m.name}? Its history stays, future reminders stop.`)) return;
-    await api(`/api/medicines/${m.id}`, { method: 'DELETE', token });
+    await api(`${base}/medicines/${m.id}`, { method: 'DELETE', token });
     onSaved();
   };
 
@@ -96,7 +96,7 @@ function MedFields({ form, setForm, onSubmit, onCancel, error }: {
 
 interface ContactForm { name: string; phone: string; relation_aliases: string; is_primary: boolean }
 
-export function ContactsEditor({ contacts, token, onSaved }: { contacts: Contact[]; token: string; onSaved: () => void }) {
+export function ContactsEditor({ contacts, token, base, onSaved }: { contacts: Contact[]; token: string; base: string; onSaved: () => void }) {
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [form, setForm] = useState<ContactForm>({ name: '', phone: '', relation_aliases: '', is_primary: false });
   const [error, setError] = useState('');
@@ -112,8 +112,8 @@ export function ContactsEditor({ contacts, token, onSaved }: { contacts: Contact
     e.preventDefault();
     const body = { ...form, relation_aliases: list(form.relation_aliases) };
     try {
-      if (editing === 'new') await api('/api/contacts', { body, token });
-      else await api(`/api/contacts/${editing}`, { method: 'PUT', body, token });
+      if (editing === 'new') await api(`${base}/contacts`, { body, token });
+      else await api(`${base}/contacts/${editing}`, { method: 'PUT', body, token });
       setEditing(null);
       onSaved();
     } catch (err) {
@@ -124,7 +124,7 @@ export function ContactsEditor({ contacts, token, onSaved }: { contacts: Contact
   const remove = async (c: Contact) => {
     if (!confirm(`Remove ${c.name}?`)) return;
     try {
-      await api(`/api/contacts/${c.id}`, { method: 'DELETE', token });
+      await api(`${base}/contacts/${c.id}`, { method: 'DELETE', token });
       onSaved();
     } catch (err) {
       alert((err as Error).message);

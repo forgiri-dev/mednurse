@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './elder.css';
-import { api, store } from '../api.ts';
+import { ApiError, api, store } from '../api.ts';
 import { WebSpeechSTT, SttPermissionError } from '../speech/SpeechToText.ts';
 import { BrowserTTS } from '../speech/TextToSpeech.ts';
 import * as music from './music.ts';
@@ -26,6 +26,7 @@ interface Reply {
     | { type: 'stop_music' };
 }
 interface ElderState {
+  deviceCode: string;
   elderName: string;
   caregiverName: string;
   consent: string | null;
@@ -42,6 +43,24 @@ const USE_TEL = import.meta.env.VITE_USE_TEL === '1';
 const DEBUG = new URLSearchParams(location.search).has('debug');
 const STATE_KEY = 'mednurse.elder.state';
 const QUEUE_KEY = 'mednurse.elder.queue';
+const CODE_KEY = 'mednurse.elder.code';
+
+/**
+ * The device code identifies whose phone this is. It comes from the link the family
+ * opened (/elder/<code>) and is remembered, so the installed app (which starts at /elder)
+ * keeps working.
+ */
+let deviceCode: string | null = (() => {
+  const m = location.pathname.match(/^\/elder\/([^/?#]+)/);
+  if (m) {
+    store.set(CODE_KEY, m[1]);
+    return m[1];
+  }
+  return store.get<string | null>(CODE_KEY, null);
+})();
+
+const NOT_LINKED = 'Yeh phone abhi kisi se juda nahi hai. Ghar walon se naya link khulwaiye.';
+const DISABLED = 'MedNurse abhi band hai. Ghar walon se baat kijiye.';
 
 const LABELS: Record<Phase, string> = {
   idle: 'Boliye',
@@ -89,14 +108,25 @@ export function ElderApp() {
   // --- Server state, cached for offline use -------------------------------
   const refresh = async () => {
     try {
-      const s = await api<ElderState>('/api/elder/state');
+      const s = await api<ElderState>('/api/elder/state', { code: deviceCode });
+      if (s.deviceCode !== deviceCode) {
+        deviceCode = s.deviceCode;
+        store.set(CODE_KEY, s.deviceCode);
+      }
       setInfo(s);
       store.set(STATE_KEY, s);
       if (s.pendingPrompt && !unlocked.current) {
         setPending(s.pendingPrompt);
         setMessage(s.pendingPrompt.say);
       }
-    } catch { /* offline: keep the cached copy */ }
+      return true;
+    } catch (err) {
+      // Unknown or disabled phone: say so in plain words. Offline: keep the cached copy.
+      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+        setMessage(err.status === 404 ? NOT_LINKED : DISABLED);
+      }
+      return false;
+    }
   };
 
   const flushQueue = async () => {
@@ -104,7 +134,7 @@ export function ElderApp() {
     if (!q.length) return;
     const rest: QueuedRequest[] = [];
     for (const item of q) {
-      try { await api(item.path, { body: item.body }); } catch { rest.push(item); }
+      try { await api(item.path, { body: item.body, code: deviceCode }); } catch { rest.push(item); }
     }
     store.set(QUEUE_KEY, rest);
   };
@@ -157,7 +187,7 @@ export function ElderApp() {
     if (emergencyText) return startEmergency(emergencyText);
     go('thinking');
     try {
-      const reply = await api<Reply>('/api/interact', { body: { texts }, timeoutMs: 7000 });
+      const reply = await api<Reply>('/api/interact', { body: { texts }, code: deviceCode, timeoutMs: 7000 });
       await handleReply(reply);
     } catch {
       await offlineReply(texts);
@@ -212,14 +242,14 @@ export function ElderApp() {
     let alertId = knownAlertId;
     if (alertId === undefined) {
       try {
-        const r = await api<Reply>('/api/emergency', { body: { text }, timeoutMs: 5000 });
+        const r = await api<Reply>('/api/emergency', { body: { text }, code: deviceCode, timeoutMs: 5000 });
         if (r.action?.type === 'emergency') alertId = r.action.alertId;
       } catch { /* offline: queued below with the location */ }
     }
     const p = await loc;
     setEmergency((e) => (e ? { ...e, located: p ? 'sent' : 'none' } : e));
     if (alertId !== undefined) {
-      if (p) api(`/api/emergency/${alertId}/location`, { body: p }).catch(() => {});
+      if (p) api(`/api/emergency/${alertId}/location`, { body: p, code: deviceCode }).catch(() => {});
     } else {
       enqueue({ path: '/api/emergency', body: { text, location: p } });
     }
@@ -250,21 +280,27 @@ export function ElderApp() {
   onPromptRef.current = onPrompt;
 
   useEffect(() => {
-    void refresh();
-    const es = new EventSource('/api/events/elder');
-    es.addEventListener('prompt', (e) => onPromptRef.current(JSON.parse((e as MessageEvent).data)));
-    es.addEventListener('reload', () => location.reload());
-    es.onopen = () => {
-      setOnline(true);
-      void flushQueue();
-    };
+    let es: EventSource | null = null;
+    let closed = false;
+    // Fetch state first: in demo mode it tells us the device code to listen on.
+    void refresh().then((ok) => {
+      if (closed || (!ok && !deviceCode)) return;
+      es = new EventSource(`/api/events/elder${deviceCode ? `?code=${encodeURIComponent(deviceCode)}` : ''}`);
+      es.addEventListener('prompt', (e) => onPromptRef.current(JSON.parse((e as MessageEvent).data)));
+      es.addEventListener('reload', () => location.reload());
+      es.onopen = () => {
+        setOnline(true);
+        void flushQueue();
+      };
+    });
     const up = () => { setOnline(true); void flushQueue(); void refresh(); };
     const down = () => setOnline(false);
     window.addEventListener('online', up);
     window.addEventListener('offline', down);
     const retry = setInterval(() => { void flushQueue(); }, 15000);
     return () => {
-      es.close();
+      closed = true;
+      es?.close();
       window.removeEventListener('online', up);
       window.removeEventListener('offline', down);
       clearInterval(retry);
@@ -298,7 +334,7 @@ export function ElderApp() {
         setPending(null);
         try {
           go('thinking');
-          const reply = await api<Reply>('/api/interact', { body: { event: 'start' }, timeoutMs: 5000 });
+          const reply = await api<Reply>('/api/interact', { body: { event: 'start' }, code: deviceCode, timeoutMs: 5000 });
           return handleReply(reply);
         } catch {
           return listen();

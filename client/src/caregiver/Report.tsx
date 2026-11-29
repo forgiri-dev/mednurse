@@ -14,15 +14,15 @@ interface ReportData {
   missed: { scheduled_at: number; name: string }[];
 }
 
-export function Report({ token, onAuthError }: { token: string; onAuthError: () => void }) {
+export function Report({ token, patientId, onAuthError }: { token: string; patientId: number; onAuthError: () => void }) {
   const [days, setDays] = useState(30);
   const [r, setR] = useState<ReportData | null>(null);
 
   useEffect(() => {
-    api<ReportData>(`/api/report?days=${days}`, { token })
+    api<ReportData>(`/api/patients/${patientId}/report?days=${days}`, { token })
       .then(setR)
       .catch((err) => { if (err instanceof ApiError && err.status === 401) onAuthError(); });
-  }, [days, token, onAuthError]);
+  }, [days, token, patientId, onAuthError]);
 
   if (!r) return <main className="report"><p>Loading…</p></main>;
   const moodCounts = { good: 0, okay: 0, low: 0 };
@@ -31,7 +31,7 @@ export function Report({ token, onAuthError }: { token: string; onAuthError: () 
   return (
     <main className="report">
       <div className="no-print report-actions">
-        <a href="/caregiver">← Back to dashboard</a>
+        <a href={`/caregiver?patient=${patientId}`}>← Back to dashboard</a>
         <label>Period <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
           <option value={7}>7 days</option><option value={30}>30 days</option><option value={90}>90 days</option>
         </select></label>

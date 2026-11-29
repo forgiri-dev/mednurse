@@ -4,6 +4,7 @@ import { ApiError, ago, api, fmtDateTime, fmtTime } from '../api.ts';
 import { AdherenceBars, MoodStrip } from './charts.tsx';
 import { ContactsEditor, MedicinesEditor } from './Editors.tsx';
 import type { Alert, Dashboard as Data, Dose } from './types.ts';
+import type { Me } from './CaregiverApp.tsx';
 
 const STATUS: Record<Dose['status'], { icon: string; label: string; cls: string }> = {
   taken: { icon: '✓', label: 'Taken', cls: 'good' },
@@ -45,7 +46,16 @@ function beep() {
   } catch { /* ignore */ }
 }
 
-export function Dashboard({ token, onAuthError }: { token: string; onAuthError: () => void }) {
+interface Props {
+  token: string;
+  me: Me;
+  patientId: number;
+  onSwitch: (patientId: number) => void;
+  onLogout: () => void;
+}
+
+export function Dashboard({ token, me, patientId, onSwitch, onLogout }: Props) {
+  const base = `/api/patients/${patientId}`;
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [live, setLive] = useState(false);
@@ -54,13 +64,14 @@ export function Dashboard({ token, onAuthError }: { token: string; onAuthError: 
 
   const load = useCallback(async () => {
     try {
-      setData(await api<Data>('/api/dashboard', { token }));
+      setData(await api<Data>(`${base}/dashboard`, { token }));
       setError('');
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) onAuthError();
+      if (err instanceof ApiError && err.status === 401) onLogout();
+      else if (err instanceof ApiError && err.status === 403) setError(err.message);
       else setError('Cannot reach the server. Retrying…');
     }
-  }, [token, onAuthError]);
+  }, [token, base, onLogout]);
 
   const reload = useCallback(() => {
     clearTimeout(timer.current);
@@ -69,7 +80,8 @@ export function Dashboard({ token, onAuthError }: { token: string; onAuthError: 
 
   useEffect(() => {
     void load();
-    const es = new EventSource(`/api/events/caregiver?token=${encodeURIComponent(token)}`);
+    setData(null);
+    const es = new EventSource(`${base}/events?token=${encodeURIComponent(token)}`);
     es.onopen = () => setLive(true);
     es.onerror = () => setLive(false);
     es.addEventListener('update', reload);
@@ -82,37 +94,57 @@ export function Dashboard({ token, onAuthError }: { token: string; onAuthError: 
       es.close();
       clearInterval(poll);
     };
-  }, [token, load, reload]);
+  }, [token, base, load, reload]);
 
   useEffect(() => {
     document.title = data?.activeEmergency ? '🚨 EMERGENCY · MedNurse' : 'MedNurse · Family dashboard';
   }, [data?.activeEmergency]);
 
   const ack = async (id: number) => {
-    await api(`/api/alerts/${id}/ack`, { body: {}, token });
+    await api(`${base}/alerts/${id}/ack`, { body: {}, token });
     reload();
   };
 
   const demo = async (path: string, body: unknown = {}) => {
-    try { await api(`/api/demo/${path}`, { body, token }); } catch (err) { alert((err as Error).message); }
+    // The clock and reset are shared by everyone; reminders and mood are per patient.
+    const url = path === 'advance' || path === 'reset' ? `/api/demo/${path}` : `${base}/demo/${path}`;
+    try { await api(url, { body, token }); } catch (err) { alert((err as Error).message); }
     reload();
   };
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
     if (!message.trim()) return;
-    await api('/api/messages', { body: { body: message }, token });
+    await api(`${base}/messages`, { body: { body: message }, token });
     setMessage('');
     reload();
   };
 
-  if (!data) return <main className="cg"><p className="muted">{error || 'Loading…'}</p></main>;
+  const switcher = (
+    <div className="cg-topbar">
+      <span className="muted small">{me.role === 'admin' ? 'Admin view' : `Logged in as ${me.name}`}</span>
+      {me.patients.length > 1 && (
+        <label className="small">Patient{' '}
+          <select value={patientId} onChange={(e) => onSwitch(Number(e.target.value))}>
+            {me.patients.filter((p) => p.active || me.role === 'admin').map((p) => (
+              <option key={p.id} value={p.id}>{p.name}{p.relation ? ` (${p.relation})` : ''}{p.active ? '' : ' · disabled'}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {me.role === 'admin' && <a className="small" href="/admin">← Admin panel</a>}
+      <button type="button" className="btn btn-quiet" onClick={onLogout}>Log out</button>
+    </div>
+  );
+
+  if (!data) return <main className="cg">{switcher}<p className="muted">{error || 'Loading…'}</p></main>;
   const d = data;
   const now = d.now;
   const openAlerts = d.alerts.filter((a) => !a.acknowledged_at);
 
   return (
     <main className="cg">
+      {switcher}
       <header className="cg-head">
         <div>
           <h1>{d.elder.name}</h1>
@@ -121,7 +153,7 @@ export function Dashboard({ token, onAuthError }: { token: string; onAuthError: 
         <div className="cg-head-side">
           <span className={`chip ${d.elderConnected ? 'chip-good' : ''}`}>{d.elderConnected ? '● App open' : '○ App closed'}</span>
           <span className={`chip ${live ? 'chip-good' : 'chip-warn'}`}>{live ? 'Live' : 'Reconnecting'}</span>
-          <a className="btn btn-quiet" href="/caregiver/report">Doctor report</a>
+          <a className="btn btn-quiet" href={`/caregiver/report?patient=${patientId}`}>Doctor report</a>
         </div>
       </header>
       {error && <p className="error">{error}</p>}
@@ -230,7 +262,7 @@ export function Dashboard({ token, onAuthError }: { token: string; onAuthError: 
                 ))}
               </ol>
             )}
-            <a className="btn" href="/caregiver/report">Print for the doctor</a>
+            <a className="btn" href={`/caregiver/report?patient=${patientId}`}>Print for the doctor</a>
           </section>
         )}
 
@@ -255,12 +287,12 @@ export function Dashboard({ token, onAuthError }: { token: string; onAuthError: 
 
         <section className="card">
           <h2>Medicines</h2>
-          <MedicinesEditor medicines={d.medicines} token={token} onSaved={reload} />
+          <MedicinesEditor medicines={d.medicines} token={token} base={base} onSaved={reload} />
         </section>
 
         <section className="card">
           <h2>Contacts</h2>
-          <ContactsEditor contacts={d.contacts} token={token} onSaved={reload} />
+          <ContactsEditor contacts={d.contacts} token={token} base={base} onSaved={reload} />
         </section>
 
         {d.shared && d.stats && (
@@ -310,7 +342,9 @@ export function Dashboard({ token, onAuthError }: { token: string; onAuthError: 
               <button type="button" className="btn" onClick={() => demo('advance', { minutes: 15 })}>Skip 15 min</button>
               <button type="button" className="btn" onClick={() => demo('advance', { minutes: 30 })}>Skip 30 min</button>
               <button type="button" className="btn" onClick={() => demo('mood')}>Ask mood now</button>
-              <button type="button" className="btn btn-quiet" onClick={() => { if (confirm('Reset all demo data?')) void demo('reset'); }}>Reset demo data</button>
+              {me.role === 'admin' && (
+                <button type="button" className="btn btn-quiet" onClick={() => { if (confirm('Reset demo data for every patient?')) void demo('reset'); }}>Reset demo data</button>
+              )}
             </div>
           </section>
         )}
