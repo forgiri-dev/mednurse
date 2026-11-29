@@ -6,8 +6,9 @@ It is a working prototype of the "Dawa-Dua" brief in [Dawa-Dua_Prototype_Prompt.
 
 | Surface | Route | Who uses it |
 |---|---|---|
-| Elder app (installable PWA) | `/elder` | The elder. One screen, one giant mic button, everything spoken. |
-| Caregiver dashboard | `/caregiver` | Family. Doses, adherence, mood, symptoms, alerts, editors. Demo PIN `1234`. |
+| Elder app (installable PWA) | `/elder/<code>` | The elder. One screen, one giant mic button, everything spoken. Each elder has a private link. |
+| Caregiver dashboard | `/caregiver` | Family. Doses, adherence, mood, symptoms, alerts, editors. Log in with phone number and PIN. |
+| Admin panel | `/admin` | Whoever runs the service. Every patient, caregiver, link, elder link, open alert and change. |
 | Doctor report | `/caregiver/report` | Printable / "Save as PDF" diary for the doctor. |
 
 ## Quick start
@@ -19,8 +20,18 @@ npm install
 npm run dev
 ```
 
-- Elder app: http://localhost:5173/elder
-- Dashboard: http://localhost:5173/caregiver (PIN `1234`)
+- Elder app: http://localhost:5173/elder/demo-kamla (or /elder/demo-ramesh)
+- Dashboard: http://localhost:5173/caregiver
+- Admin panel: http://localhost:5173/admin (PIN `0000`)
+
+Demo logins (all numbers are fake):
+
+| Who | Login | PIN | Sees |
+|---|---|---|---|
+| Admin | – | `0000` (`ADMIN_PIN`) | Everyone |
+| Rahul (Kamla's son) | `+910000000001` | `1234` (`CAREGIVER_PIN`) | Kamla Devi |
+| Priya (Kamla's daughter) | `+910000000002` | `2468` | Kamla Devi |
+| Sunita (Ramesh's daughter) | `+910000000004` | `5678` | Ramesh Kumar |
 
 The first run creates `server/data/mednurse.db` with demo data: Kamla Devi, her son Rahul, five medicines and seven days of history. To reset it, run `npm run seed`, or use **Reset demo data** on the dashboard.
 
@@ -28,18 +39,18 @@ The first run creates `server/data/mednurse.db` with demo data: Kamla Devi, her 
 |---|---|
 | `npm run dev` | API on :3001 (auto-restart) plus the Vite client on :5173 |
 | `npm start` | Builds the client and serves everything from :3001 |
-| `npm test` | 129 tests: intent phrases, emergency detection, scheduler, dose logic, LLM fallback |
+| `npm test` | 141 tests: intent phrases, emergency detection, scheduler, dose logic, LLM fallback, admin and access control |
 | `npm run typecheck` | TypeScript check of shared, server and client code |
 | `npm run seed` | Wipes the database and reloads the demo data |
 
-To try it without a microphone, open `/elder?debug=1`. A small "type what she would say" box appears under the button. It is for demos only.
+To try it without a microphone, open `/elder/demo-kamla?debug=1`. A small "type what she would say" box appears under the button. It is for demos only.
 
 ### On an Android phone
 
 The microphone and location only work on a secure origin (HTTPS or localhost). Use either of these free options:
 
-1. **Self-signed HTTPS:** run `VITE_HTTPS=1 npm run dev` (PowerShell: `$env:VITE_HTTPS=1; npm run dev`). Open `https://<your-PC-LAN-IP>:5173/elder` on the phone and accept the certificate warning.
-2. **Free tunnel:** run `npm start`, then `cloudflared tunnel --url http://localhost:3001` (a Cloudflare quick tunnel, no account needed). Open the printed `https://…trycloudflare.com/elder` link.
+1. **Self-signed HTTPS:** run `VITE_HTTPS=1 npm run dev` (PowerShell: `$env:VITE_HTTPS=1; npm run dev`). Open `https://<your-PC-LAN-IP>:5173/elder/demo-kamla` on the phone and accept the certificate warning.
+2. **Free tunnel:** run `npm start`, then `cloudflared tunnel --url http://localhost:3001` (a Cloudflare quick tunnel, no account needed). Open the printed `https://…trycloudflare.com/elder/demo-kamla` link.
 
 In Chrome, use **Add to Home screen** to install the elder app.
 
@@ -49,14 +60,30 @@ In Chrome, use **Add to Home screen** to install the elder app.
 
 1. Sign in at https://render.com with the GitHub account that owns the repo. No card is needed for the free plan.
 2. Choose **New → Blueprint**, pick this repository, and confirm.
-3. When asked, set `CAREGIVER_PIN` (do not use 1234 on a public URL). `GEMINI_API_KEY` is optional.
-4. Wait for the first build (about 3–5 minutes), then open `https://<service-name>.onrender.com/elder`.
+3. When asked, set `ADMIN_PIN` and `CAREGIVER_PIN` (do not use 0000 or 1234 on a public URL). `GEMINI_API_KEY` is optional.
+4. Wait for the first build (about 3–5 minutes), then open `https://<service-name>.onrender.com/admin`.
 
 Every push to `main` redeploys automatically. Free-plan limits:
 
 - **Sleep:** the service sleeps after 15 minutes without traffic. The next visit takes up to a minute to wake it, and no reminders fire while it sleeps. To keep it awake for a demo, add a free monitor (for example cron-job.org or UptimeRobot) that requests `/api/health` every 10 minutes. One always-on service fits inside Render's 750 free hours a month.
 - **Data:** the disk is wiped on every restart and deploy, so the app starts again with fresh demo data. This is fine for a demo, not for real use.
-- **Login:** five wrong PIN tries from one IP lock the login for 15 minutes.
+- **Login:** five wrong PIN tries from one IP lock the login for 15 minutes. This applies to both caregiver and admin logins.
+- **Admin PIN:** on Render the admin panel stays locked until `ADMIN_PIN` is set. If the service was created before the admin panel existed, add `ADMIN_PIN` under the service's **Environment** settings.
+
+### Admin panel
+
+Open `/admin` and log in with `ADMIN_PIN`. The admin can:
+
+- **Patients:** add, edit, disable or enable, and delete (you must type her full name to delete). Disabling stops her reminders, shows "contact family" on her phone, and blocks her caregivers.
+- **Elder links:** copy her private link (`/elder/<code>`) and open it once on her phone; the installed app remembers it. **New elder link** makes the old link stop working, for example if a phone is lost.
+- **Consent:** reset it, so she is asked again by voice.
+- **Caregivers:** add (name, phone, PIN), edit, reset a PIN, disable or enable, and delete. A PIN reset or disable logs that person out everywhere.
+- **Links:** link or unlink caregivers and patients, with a relation (son, daughter, doctor…). Linking also adds the caregiver to her phone book, with matching spoken words ("beta", "beti"…), so "beta ko phone lagao" reaches them. **Primary** makes them the emergency contact.
+- **Open any patient's dashboard,** with the same medicine, contact, message and alert controls a caregiver has.
+- **Overview:** live counts, every open alert across all patients (emergencies at the top), and adherence and last-active time per patient.
+- **Activity log:** every admin change, plus medicine, contact and alert changes made from dashboards.
+
+Caregivers see only the patients they are linked to. The server checks this on every request, not just in the UI.
 
 ### Turning on Gemini (optional, free tier)
 
@@ -96,13 +123,15 @@ Only the transcript text is sent to Gemini, never audio. If Gemini is slow (more
 shared/src/intent/   intent contract (types.ts), Hinglish normaliser, keyword lexicon, rule matcher
 shared/src/i18n/     every sentence the app speaks (hi.ts)
 shared/test/         78-phrase intent test set + emergency tests
-server/src/          app.ts (routes), assistant.ts (conversation), scheduler.ts, dashboard.ts
+server/src/          app.ts, assistant.ts (one per patient), scheduler.ts, dashboard.ts, auth.ts
+server/src/routes/   elder.ts (device code), caregiver.ts, admin.ts
 server/src/db/       schema.sql, repo.ts, seed.ts
 server/src/intent/   llm.ts (Gemini provider + strict JSON validation)
 server/src/services/  service interfaces and mock implementations
 server/test/         reminders, missed doses, mood rule, emergency, LLM fallback, consent
 client/src/elder/    the one-button elder screen, Web Audio bhajan player
 client/src/caregiver/ dashboard, charts, editors, doctor report
+client/src/admin/    admin panel (patients, caregivers, links, alerts, activity log)
 client/src/speech/   SpeechToText / TextToSpeech interfaces and browser implementations
 ```
 
@@ -133,7 +162,8 @@ All integrations are interfaces in [server/src/services/index.ts](server/src/ser
 
 These are written down as the brief asks (section 11.3). Where the brief was open, the simplest option for the elder was chosen.
 
-- **One elder per server.** Conversation state (what the app is waiting for) is held in memory.
+- **Many patients, many caregivers.** Each patient has her own data, conversation state and private elder link. A caregiver can be linked to several patients, and a patient can have several caregivers.
+- **Plain `/elder` in demo mode** opens the first patient, so old links keep working. With `DEMO_MODE=0` it refuses and asks for the private link.
 - **Consent.** The first tap asks for consent by voice. Her answer and the time are stored. Until she says yes, the dashboard shows only safety alerts (emergencies and red-flag symptoms). These always reach family, because safety comes before privacy here.
 - **Reminders.** A reminder plays at the scheduled time and is repeated once, either 15 minutes later or when a snooze ends. At +30 minutes the dose is marked **missed** and the caregiver gets an SMS. "Nahi leni" marks it **skipped**, which is not an alarm. A dose taken late is corrected from missed to taken.
 - **Which dose she means.** A named medicine picks its nearest pending dose today. If she already took that medicine in the last 3 hours and the next dose is more than 2 hours away, she is told it was already taken. This guards against double doses. "Subah wali goli" with several matches leads to one short question.
