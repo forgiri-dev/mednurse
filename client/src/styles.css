@@ -1,0 +1,76 @@
+/* Shared base styles and design tokens. The elder screen uses its own fixed high-contrast theme. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #eef1f5;
+  --text: #15191f;
+  --text-2: #4a5361;
+  --border: #d9dee6;
+  --accent: #1f4e9a;
+  --accent-ink: #ffffff;
+  --good: #1c7c3c;
+  --good-bg: #e3f4e8;
+  --warn: #8a5a00;
+  --warn-bg: #fdf1d6;
+  --bad: #b3261e;
+  --bad-bg: #fbe4e2;
+  --muted-bg: #eceff3;
+  --bar: #3b6fc4;
+  --radius: 12px;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 2px 8px rgb(0 0 0 / 0.04);
+  color-scheme: light;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Devanagari', sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0f1318;
+    --surface: #171c23;
+    --surface-2: #1f2630;
+    --text: #e8ecf1;
+    --text-2: #a3adbb;
+    --border: #2c3440;
+    --accent: #7ea8f0;
+    --accent-ink: #0b1220;
+    --good: #6fd08f;
+    --good-bg: #12301d;
+    --warn: #f0c062;
+    --warn-bg: #352812;
+    --bad: #ff8a80;
+    --bad-bg: #3a1714;
+    --muted-bg: #222a35;
+    --bar: #6f9be3;
+    --shadow: none;
+    color-scheme: dark;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); line-height: 1.45; }
+button, input, select, textarea { font: inherit; }
+a { color: var(--accent); }
+
+.home {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 48px 16px;
+  text-align: center;
+}
+.home h1 { font-size: 2.2rem; margin: 12px 0 4px; }
+.home p { color: var(--text-2); }
+.home-links { display: grid; gap: 16px; margin: 32px 0; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.home-card {
+  display: block;
+  padding: 20px;
+  text-align: left;
+  text-decoration: none;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.home-card strong { display: block; font-size: 1.2rem; margin-bottom: 6px; color: var(--accent); }
+.home-card span { color: var(--text-2); }
+.home-note { font-size: 0.9rem; }

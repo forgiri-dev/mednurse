@@ -1,0 +1,15 @@
+{
+  "name": "MedNurse",
+  "short_name": "MedNurse",
+  "description": "Voice-first medicine and daily-life companion",
+  "start_url": "/elder",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fff8ec",
+  "theme_color": "#1f4e9a",
+  "lang": "hi",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

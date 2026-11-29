@@ -14,6 +14,8 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
+    // The client imports the shared intent code from ../shared.
+    fs: { allow: ['..'] },
     proxy: {
       '/api': { target: 'http://localhost:3001', changeOrigin: true },
     },
