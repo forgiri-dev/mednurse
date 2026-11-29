@@ -3,6 +3,7 @@
 export interface Config {
   port: number;
   caregiverPin: string;
+  adminPin: string;
   llmProvider: 'none' | 'gemini';
   geminiApiKey: string;
   geminiModel: string;
@@ -17,6 +18,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     port: Number(env.PORT ?? 3001),
     caregiverPin: env.CAREGIVER_PIN ?? '1234',
+    adminPin: env.ADMIN_PIN ?? '0000',
     llmProvider: provider === 'gemini' && env.GEMINI_API_KEY ? 'gemini' : 'none',
     geminiApiKey: env.GEMINI_API_KEY ?? '',
     geminiModel: env.GEMINI_MODEL || 'gemini-flash-latest',
