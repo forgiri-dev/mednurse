@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type DB } from '../src/db/db.ts';
-import { seed } from '../src/db/seed.ts';
+import { DEMO_CODES, seed } from '../src/db/seed.ts';
+import { getPatientByCode, setPatientSetting } from '../src/db/repo.ts';
 import { FakeClock } from '../src/clock.ts';
 import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
@@ -11,21 +12,26 @@ import { MINUTE } from '../src/time.ts';
 /** 29 Nov 2026, hh:mm IST as epoch ms. */
 const ist = (hh: number, mm = 0) => Date.UTC(2026, 10, 29, hh, mm) - 330 * MINUTE;
 
+/** Kamla Devi's id in every seeded test database. */
+let KAMLA = 0;
+
 function setup(at = ist(7, 55), llm?: LlmProvider) {
-  const db = openDb(':memory:');
+  const { db } = openDb(':memory:');
   const clock = new FakeClock(at);
   seed(db, at);
-  db.prepare("INSERT INTO settings (key, value) VALUES ('consent', 'given')").run();
+  KAMLA = getPatientByCode(db, DEMO_CODES.kamla)!.id;
+  setPatientSetting(db, KAMLA, 'consent', 'given');
   const app = createApp({ db, config: { ...loadConfig({}), demoMode: true }, clock, runScheduler: false, llm });
-  return { ...app, db, clock };
+  return { ...app, db, clock, assistant: app.assistantFor(KAMLA) };
 }
 
 const dose = (db: DB, medicine: string, hh: number, mm = 0) =>
-  db.prepare('SELECT d.* FROM dose_events d JOIN medicines m ON m.id = d.medicine_id WHERE m.name = ? AND d.scheduled_at = ?')
-    .get(medicine, ist(hh, mm)) as Record<string, number | string | null>;
+  db.prepare(`SELECT d.* FROM dose_events d JOIN medicines m ON m.id = d.medicine_id
+    WHERE d.patient_id = ? AND m.name = ? AND d.scheduled_at = ?`)
+    .get(KAMLA, medicine, ist(hh, mm)) as Record<string, number | string | null>;
 
 const alerts = (db: DB, type: string) =>
-  db.prepare('SELECT * FROM alerts WHERE type = ? AND acknowledged_at IS NULL').all(type);
+  db.prepare('SELECT * FROM alerts WHERE patient_id = ? AND type = ? AND acknowledged_at IS NULL').all(KAMLA, type);
 
 describe('reminders and missed doses', () => {
   let t: ReturnType<typeof setup>;
@@ -61,7 +67,7 @@ describe('reminders and missed doses', () => {
     tick(t.schedDeps);
     expect(dose(t.db, 'BP tablet', 8).status).toBe('missed');
     expect(alerts(t.db, 'missed_dose')).toHaveLength(1);
-    const sms = t.db.prepare("SELECT * FROM outbox WHERE channel = 'sms'").all() as { body: string }[];
+    const sms = t.db.prepare("SELECT * FROM outbox WHERE patient_id = ? AND channel = 'sms'").all(KAMLA) as { body: string }[];
     expect(sms.at(-1)?.body).toContain('BP ki goli');
   });
 
@@ -151,7 +157,7 @@ describe('mood check-in', () => {
 
   it('does not alert on a single low day', async () => {
     const t = setup(ist(10, 0));
-    t.db.exec("DELETE FROM moods WHERE label = 'low'");
+    t.db.prepare("DELETE FROM moods WHERE patient_id = ? AND label = 'low'").run(KAMLA);
     t.assistant.askMood();
     await t.assistant.interact(['udaas hoon']);
     expect(alerts(t.db, 'low_mood')).toHaveLength(0);
@@ -166,7 +172,7 @@ describe('emergency', () => {
     expect(r.say).toBe('Ghabraiye mat, main Rahul ko phone kar rahi hoon.');
     expect(r.action?.type).toBe('emergency');
     expect(alerts(t.db, 'emergency')).toHaveLength(1);
-    const channels = (t.db.prepare('SELECT channel FROM outbox').all() as { channel: string }[]).map((x) => x.channel);
+    const channels = (t.db.prepare('SELECT channel FROM outbox WHERE patient_id = ?').all(KAMLA) as { channel: string }[]).map((x) => x.channel);
     expect(channels).toEqual(expect.arrayContaining(['call', 'sms', 'whatsapp']));
   });
 
@@ -215,7 +221,7 @@ describe('two-layer parsing', () => {
 describe('consent', () => {
   it('asks once, records her spoken answer, and hides data until she agrees', async () => {
     const t = setup(ist(9, 30));
-    t.db.exec("DELETE FROM settings WHERE key = 'consent'");
+    t.db.prepare("DELETE FROM patient_settings WHERE patient_id = ? AND key = 'consent'").run(KAMLA);
     const start = t.assistant.start();
     expect(start.say).toContain('ijaazat');
     await t.assistant.interact(['haan ji']);
