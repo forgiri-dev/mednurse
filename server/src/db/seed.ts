@@ -178,10 +178,12 @@ function seedPatient(db: DB, p: PatientSeed, now: number, caregiverIds: Map<stri
 // Run as a script: `node server/src/db/seed.ts [--reset]`
 const isMain = process.argv[1] && fileURLToPath(import.meta.url).toLowerCase() === process.argv[1].toLowerCase();
 if (isMain) {
-  if (process.argv.includes('--reset') && existsSync(DEFAULT_DB_FILE)) {
-    for (const f of [DEFAULT_DB_FILE, `${DEFAULT_DB_FILE}-wal`, `${DEFAULT_DB_FILE}-shm`]) rmSync(f, { force: true });
+  // DB_FILE lets Docker (and anyone else) keep the database outside the source tree.
+  const file = process.env.DB_FILE || DEFAULT_DB_FILE;
+  if (process.argv.includes('--reset') && existsSync(file)) {
+    for (const f of [file, `${file}-wal`, `${file}-shm`]) rmSync(f, { force: true });
   }
-  const { db } = openDb(DEFAULT_DB_FILE);
+  const { db } = openDb(file);
   seed(db, Date.now());
-  console.log(`Seeded demo data into ${DEFAULT_DB_FILE}`);
+  console.log(`Seeded demo data into ${file}`);
 }

@@ -1,0 +1,37 @@
+# MedNurse with Docker:
+#   docker compose up --build        start (first run builds the image, about 1–2 minutes)
+#   docker compose down              stop (data is kept in the mednurse-data volume)
+#   docker compose down -v           stop and DELETE all data
+#
+# Settings come from a .env file next to this one (copy .env.example), or the defaults below.
+services:
+  mednurse:
+    build:
+      context: .
+      args:
+        VITE_USE_TEL: ${VITE_USE_TEL:-0}
+    image: mednurse:latest
+    container_name: mednurse
+    restart: unless-stopped
+    # Small init process so "docker compose down" stops the server at once.
+    init: true
+    ports:
+      - "${HOST_PORT:-3001}:3001"
+    environment:
+      PORT: "3001"
+      DB_FILE: /data/mednurse.db
+      # Change both PINs before anyone outside your computer can reach this port.
+      ADMIN_PIN: ${ADMIN_PIN:-0000}
+      CAREGIVER_PIN: ${CAREGIVER_PIN:-1234}
+      DEMO_MODE: ${DEMO_MODE:-1}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-flash-latest}
+      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-3000}
+      MOOD_CHECKIN_TIME: ${MOOD_CHECKIN_TIME:-10:00}
+      NEWS_RSS_URL: ${NEWS_RSS_URL:-}
+    volumes:
+      - mednurse-data:/data
+
+volumes:
+  mednurse-data:
