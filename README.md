@@ -1,0 +1,142 @@
+# MedNurse
+
+MedNurse is a voice-first health and daily-life companion for elderly people in India. Kamla ji presses one big button and speaks in Hindi or Hinglish. Her family sees a live dashboard.
+
+It is a working prototype of the "Dawa-Dua" brief in [Dawa-Dua_Prototype_Prompt.md](Dawa-Dua_Prototype_Prompt.md), built to run entirely on free tools.
+
+| Surface | Route | Who uses it |
+|---|---|---|
+| Elder app (installable PWA) | `/elder` | The elder. One screen, one giant mic button, everything spoken. |
+| Caregiver dashboard | `/caregiver` | Family. Doses, adherence, mood, symptoms, alerts, editors. Demo PIN `1234`. |
+| Doctor report | `/caregiver/report` | Printable / "Save as PDF" diary for the doctor. |
+
+## Quick start
+
+Requirements: **Node.js 22.13 or newer** (Node 24 recommended) and **Chrome** (desktop or Android). Nothing else: the database is SQLite through Node's built-in `node:sqlite`, so there is no native build step.
+
+```bash
+npm install
+npm run dev
+```
+
+- Elder app: http://localhost:5173/elder
+- Dashboard: http://localhost:5173/caregiver (PIN `1234`)
+
+The first run creates `server/data/mednurse.db` with demo data: Kamla Devi, her son Rahul, five medicines and seven days of history. To reset it, run `npm run seed`, or use **Reset demo data** on the dashboard.
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | API on :3001 (auto-restart) plus the Vite client on :5173 |
+| `npm start` | Builds the client and serves everything from :3001 |
+| `npm test` | 128 tests: intent phrases, emergency detection, scheduler, dose logic, LLM fallback |
+| `npm run typecheck` | TypeScript check of shared, server and client code |
+| `npm run seed` | Wipes the database and reloads the demo data |
+
+To try it without a microphone, open `/elder?debug=1`. A small "type what she would say" box appears under the button. It is for demos only.
+
+### On an Android phone
+
+The microphone and location only work on a secure origin (HTTPS or localhost). Use either of these free options:
+
+1. **Self-signed HTTPS:** run `VITE_HTTPS=1 npm run dev` (PowerShell: `$env:VITE_HTTPS=1; npm run dev`). Open `https://<your-PC-LAN-IP>:5173/elder` on the phone and accept the certificate warning.
+2. **Free tunnel:** run `npm start`, then `cloudflared tunnel --url http://localhost:3001` (a Cloudflare quick tunnel, no account needed). Open the printed `https://…trycloudflare.com/elder` link.
+
+In Chrome, use **Add to Home screen** to install the elder app.
+
+### Turning on Gemini (optional, free tier)
+
+The app understands everything in the demo with local rules alone. Gemini helps with unusual phrasing.
+
+1. Get a free API key at https://aistudio.google.com/apikey.
+2. Copy `.env.example` to `.env` and set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY=…`.
+3. Restart. The server log says `LLM layer: Gemini (gemini-flash-latest)`. You can change the model with `GEMINI_MODEL`.
+
+Only the transcript text is sent to Gemini, never audio. If Gemini is slow (more than 3 s), fails or returns anything off-contract, the rules answer instead.
+
+## Architecture
+
+```
+ Elder phone (Chrome PWA)                         Family browser
+ ┌──────────────────────────────┐                ┌───────────────────────────┐
+ │ Mic ─► Web Speech API (hi-IN)│                │ Caregiver dashboard (React)│
+ │  │                           │                │  ▲  SSE "update"/"emergency"│
+ │  ├─► local rule matcher ──► EMERGENCY (offline, │  │  REST: meds, contacts,   │
+ │  │   (shared/)               │  tel:, GPS)     │  │  alerts, messages, demo  │
+ │  └─► POST /api/interact      │                └──┼──────────────────────────┘
+ │  ◄── reply text ─► speechSynthesis (rate 0.85)   │
+ │  ◄── SSE "prompt" (reminders, mood, messages)    │
+ └──────────────┬───────────────┘                   │
+                ▼                                   │
+ Express API (Node, TypeScript) ────────────────────┘
+  ├─ Assistant: rules first ─► Gemini if unsure (3 s timeout) ─► rules fallback
+  ├─ Scheduler (every 15 s): reminders, re-remind, missed at +30 min, mood check-in
+  ├─ Mock services: CallService, MessageService (SMS/WhatsApp), News, Music, Location
+  └─ SQLite (node:sqlite): users, medicines, dose_events, symptoms, moods,
+     contacts, alerts, interactions, messages, outbox, locations, settings
+```
+
+### Repository layout
+
+```
+shared/src/intent/   intent contract (types.ts), Hinglish normaliser, keyword lexicon, rule matcher
+shared/src/i18n/     every sentence the app speaks (hi.ts)
+shared/test/         78-phrase intent test set + emergency tests
+server/src/          app.ts (routes), assistant.ts (conversation), scheduler.ts, dashboard.ts
+server/src/db/       schema.sql, repo.ts, seed.ts
+server/src/intent/   llm.ts (Gemini provider + strict JSON validation)
+server/src/services/  service interfaces and mock implementations
+server/test/         reminders, missed doses, mood rule, emergency, LLM fallback, consent
+client/src/elder/    the one-button elder screen, Web Audio bhajan player
+client/src/caregiver/ dashboard, charts, editors, doctor report
+client/src/speech/   SpeechToText / TextToSpeech interfaces and browser implementations
+```
+
+### How understanding works
+
+1. **Normalise.** Chrome usually returns Devanagari (`मैंने बीपी की गोली खा ली`). Each word is transliterated, then reduced to a consonant "skeleton". This makes `बचाओ`, `bachao` and `bachaooo` match the same keyword. Names keep their vowels, so "beta" and "beti" stay different.
+2. **Rules.** The keyword matcher in [shared/src/intent/rules.ts](shared/src/intent/rules.ts) handles emergency, doses, reminder replies, symptoms, calls, mood, music, news and messages. It knows what the app is waiting for (a reminder reply, a mood answer, a yes/no), so a short "haan" is read correctly.
+3. **LLM (optional).** The LLM is asked only when the rules are not confident. It returns the same JSON contract (spec section 6), which is validated strictly.
+4. **Act and read back.** The app always says what it saved ("Theek hai, BP ki goli subah 9 baje li gayi. Shabash!"). If she says "galat" within two minutes, the save is undone. Emergency is the one exception: it acts first.
+
+Emergency is checked first on every recogniser alternative, in the browser and again on the server. False alarms are preferred over missed cries for help.
+
+### Swapping mocks for real services
+
+All integrations are interfaces in [server/src/services/index.ts](server/src/services/index.ts). Implement one and return it from `createServices()`:
+
+| Interface | Mock today | Production option |
+|---|---|---|
+| `CallService` | Writes to the outbox; the elder sees a call screen | Exotel / Twilio click-to-call, or an IVR call to the caregiver |
+| `MessageService` | Writes SMS / WhatsApp text to the outbox | MSG91 / Twilio SMS, WhatsApp Business Cloud API |
+| `NewsService` | Fixed headlines (set `NEWS_RSS_URL` for any RSS feed) | A licensed Hindi news feed |
+| `MusicService` | Three melodies synthesised in the browser | A licensed bhajan catalogue or streaming API |
+| `LocationService` | OpenStreetMap links | Same, or a maps provider with sharing links |
+| `SpeechToText` (client) | Chrome Web Speech API | Bhashini ASR or a cloud Indic STT |
+| `LlmProvider` | Gemini free tier, or off | Any model that can return the JSON contract |
+
+## Assumptions
+
+These are written down as the brief asks (section 11.3). Where the brief was open, the simplest option for the elder was chosen.
+
+- **One elder per server.** Conversation state (what the app is waiting for) is held in memory.
+- **Consent.** The first tap asks for consent by voice. Her answer and the time are stored. Until she says yes, the dashboard shows only safety alerts (emergencies and red-flag symptoms). These always reach family, because safety comes before privacy here.
+- **Reminders.** A reminder plays at the scheduled time and is repeated once, either 15 minutes later or when a snooze ends. At +30 minutes the dose is marked **missed** and the caregiver gets an SMS. "Nahi leni" marks it **skipped**, which is not an alarm. A dose taken late is corrected from missed to taken.
+- **Which dose she means.** A named medicine picks its nearest pending dose today. If she already took that medicine in the last 3 hours and the next dose is more than 2 hours away, she is told it was already taken. This guards against double doses. "Subah wali goli" with several matches leads to one short question.
+- **"BP ki goli nahi li"** means not yet. The app reminds her again instead of marking the dose skipped.
+- **Read-back plus voice undo** replaces a separate "are you sure?" step for doses, symptoms and mood.
+- **The mood check-in** is asked once a day after `MOOD_CHECKIN_TIME` (default 10:00), the first time the app is open. A low mood alert fires when 2 of the last 3 days were low, at most once a day.
+- **The browser cannot place real calls.** Calls show a mocked call screen. Set `VITE_USE_TEL=1` to also open the phone dialler with a `tel:` link. Demo numbers are fake (`+91 00000 0000x`).
+- **Demo controls** (on the dashboard when `DEMO_MODE=1`) move the next dose to "now" or skip the clock ahead, so the whole demo fits in a few minutes.
+
+See [DEMO.md](DEMO.md) for the 7-step demo and [LIMITATIONS.md](LIMITATIONS.md) for what is mocked and what production needs.
+
+## Measuring outcomes (Part B)
+
+Every voice interaction is stored in `interactions` with the transcript, parsed intent, source (rules or LLM), success flag, and whether she corrected it. The dashboard's **Is it working?** card shows:
+
+- understanding rate
+- reminder response rate
+- days used
+- corrections
+
+The `dose_events`, `moods` and `alerts` tables hold the rest of the Layer 1 to 3 metrics.
