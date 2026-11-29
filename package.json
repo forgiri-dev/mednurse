@@ -14,8 +14,8 @@
     "build": "vite build",
     "start": "npm run build && node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/src/index.ts",
     "seed": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/src/db/seed.ts --reset",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "node scripts/vitest.mjs run",
+    "test:watch": "node scripts/vitest.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
