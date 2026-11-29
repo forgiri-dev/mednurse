@@ -46,8 +46,8 @@ export function seed(db: DB, now: number): void {
     db.prepare("INSERT INTO users (role, name, age, city, relation, phone) VALUES ('elder', 'Kamla Devi', 68, 'Prayagraj', NULL, NULL)").run();
     db.prepare("INSERT INTO users (role, name, age, city, relation, phone) VALUES ('caregiver', 'Rahul', 41, 'Bengaluru', 'son', '+910000000001')").run();
 
-    const insMed = db.prepare('INSERT INTO medicines (name, nicknames, dose, times, active, created_at) VALUES (?, ?, ?, ?, 1, ?)');
-    for (const m of MEDICINES) insMed.run(m.name, JSON.stringify(m.nicknames), m.dose, JSON.stringify(m.times), now - 30 * DAY);
+    const insMed = db.prepare('INSERT INTO medicines (name, nicknames, dose, times, active, created_at, schedule_from) VALUES (?, ?, ?, ?, 1, ?, ?)');
+    for (const m of MEDICINES) insMed.run(m.name, JSON.stringify(m.nicknames), m.dose, JSON.stringify(m.times), now - 30 * DAY, now - 30 * DAY);
 
     const insContact = db.prepare('INSERT INTO contacts (name, relation_aliases, phone, is_primary) VALUES (?, ?, ?, ?)');
     for (const c of CONTACTS) insContact.run(c.name, JSON.stringify(c.aliases), c.phone, c.primary);

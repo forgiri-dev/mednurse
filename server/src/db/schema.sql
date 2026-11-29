@@ -18,7 +18,10 @@ CREATE TABLE IF NOT EXISTS medicines (
   dose TEXT NOT NULL DEFAULT '',
   times TEXT NOT NULL DEFAULT '[]',       -- JSON array of "HH:MM" (IST)
   active INTEGER NOT NULL DEFAULT 1,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  -- No dose events are created before this time, so adding or editing a medicine
+  -- mid-day does not instantly produce "missed" doses for earlier times.
+  schedule_from INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS dose_events (

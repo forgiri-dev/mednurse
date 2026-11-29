@@ -20,6 +20,7 @@ export interface Medicine {
   dose: string;
   times: string[];
   active: boolean;
+  schedule_from: number;
 }
 
 export interface Contact {
@@ -60,7 +61,7 @@ const json = <T>(v: unknown, fallback: T): T => {
 
 const toMedicine = (r: Row): Medicine => ({
   id: Number(r.id), name: String(r.name), nicknames: json(r.nicknames, []), dose: String(r.dose ?? ''),
-  times: json(r.times, []), active: Boolean(r.active),
+  times: json(r.times, []), active: Boolean(r.active), schedule_from: Number(r.schedule_from ?? 0),
 });
 
 const toContact = (r: Row): Contact => ({
@@ -105,15 +106,33 @@ export function spokenName(m: Pick<Medicine, 'name' | 'nicknames'>): string {
   return m.nicknames[0] || m.name;
 }
 
-export function insertMedicine(db: DB, m: Omit<Medicine, 'id' | 'active'>, now: number): number {
-  const r = db.prepare('INSERT INTO medicines (name, nicknames, dose, times, active, created_at) VALUES (?, ?, ?, ?, 1, ?)')
-    .run(m.name, JSON.stringify(m.nicknames), m.dose, JSON.stringify(m.times), now);
+export type MedicineInput = Pick<Medicine, 'name' | 'nicknames' | 'dose' | 'times'>;
+
+export function insertMedicine(db: DB, m: MedicineInput, now: number): number {
+  const r = db.prepare('INSERT INTO medicines (name, nicknames, dose, times, active, created_at, schedule_from) VALUES (?, ?, ?, ?, 1, ?, ?)')
+    .run(m.name, JSON.stringify(m.nicknames), m.dose, JSON.stringify(m.times), now, now);
   return Number(r.lastInsertRowid);
 }
 
-export function updateMedicine(db: DB, id: number, m: Omit<Medicine, 'id' | 'active'>): void {
+/**
+ * Update a medicine. If the times change, today's not-yet-reminded pending doses are
+ * dropped and rebuilt from the new times (only from now on).
+ */
+export function updateMedicine(db: DB, id: number, m: MedicineInput, now: number): void {
+  const old = getMedicine(db, id);
   db.prepare('UPDATE medicines SET name = ?, nicknames = ?, dose = ?, times = ? WHERE id = ?')
     .run(m.name, JSON.stringify(m.nicknames), m.dose, JSON.stringify(m.times), id);
+  if (old && JSON.stringify(old.times) !== JSON.stringify(m.times)) {
+    db.prepare("DELETE FROM dose_events WHERE medicine_id = ? AND status = 'pending' AND reminded_at IS NULL AND scheduled_at >= ?")
+      .run(id, now);
+    db.prepare('UPDATE medicines SET schedule_from = ? WHERE id = ?').run(now, id);
+  }
+}
+
+/** Soft delete: history stays, future pending doses go. */
+export function deactivateMedicine(db: DB, id: number, now: number): void {
+  db.prepare('UPDATE medicines SET active = 0 WHERE id = ?').run(id);
+  db.prepare("DELETE FROM dose_events WHERE medicine_id = ? AND status = 'pending' AND scheduled_at >= ?").run(id, now);
 }
 
 // --- Contacts -------------------------------------------------------------
@@ -150,7 +169,10 @@ export function ensureDoseEvents(db: DB, dayStart: number): void {
     "INSERT OR IGNORE INTO dose_events (medicine_id, scheduled_at, status) VALUES (?, ?, 'pending')",
   );
   for (const m of listMedicines(db)) {
-    for (const t of m.times) insert.run(m.id, atIstTime(dayStart, t));
+    for (const t of m.times) {
+      const at = atIstTime(dayStart, t);
+      if (at >= m.schedule_from) insert.run(m.id, at);
+    }
   }
 }
 
