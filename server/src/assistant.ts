@@ -4,11 +4,11 @@
  * conversation state (what we are waiting for, what was just saved) lives in memory.
  */
 import type { DB } from './db/db.ts';
-import { getSetting, setSetting, tx } from './db/db.ts';
+import { tx } from './db/db.ts';
 import * as repo from './db/repo.ts';
 import type { Contact, DoseEvent, Medicine } from './db/repo.ts';
 import type { Clock } from './clock.ts';
-import type { EventBus } from './sse.ts';
+import { elderChannel, type EventBus } from './sse.ts';
 import type { GeoPoint, Services, Track } from './services/index.ts';
 import type { LlmProvider } from './intent/llm.ts';
 import type { Config } from './config.ts';
@@ -64,6 +64,7 @@ const DUE_AFTER = 1 * HOUR;
 const RULES_CONFIDENT = 0.75;
 
 export interface AssistantDeps {
+  patientId: number;
   db: DB;
   clock: Clock;
   bus: EventBus;
@@ -72,7 +73,9 @@ export interface AssistantDeps {
   config: Config;
 }
 
+/** One Assistant per patient. It holds that patient's conversation state. */
 export class Assistant {
+  readonly patientId: number;
   private db: DB;
   private clock: Clock;
   private bus: EventBus;
@@ -85,6 +88,7 @@ export class Assistant {
   private unknownStreak = 0;
 
   constructor(deps: AssistantDeps) {
+    this.patientId = deps.patientId;
     this.db = deps.db;
     this.clock = deps.clock;
     this.bus = deps.bus;
@@ -101,12 +105,21 @@ export class Assistant {
     return this.clock.now();
   }
 
-  private get elderName() {
-    return repo.callName(repo.getElder(this.db));
+  private get pid() {
+    return this.patientId;
   }
 
+  private get patient() {
+    return repo.getPatient(this.db, this.pid)!;
+  }
+
+  private get elderName() {
+    return repo.callName(this.patient);
+  }
+
+  /** The person she thinks of as "family": the primary contact, else the first linked caregiver. */
   private get caregiverName() {
-    return repo.getCaregiver(this.db).name;
+    return repo.primaryContact(this.db, this.pid)?.name ?? repo.linksOfPatient(this.db, this.pid)[0]?.name ?? 'ghar walon';
   }
 
   private timeNow() {
@@ -115,11 +128,11 @@ export class Assistant {
   }
 
   private touch() {
-    setSetting(this.db, 'last_active', String(this.now()));
+    repo.setPatientSetting(this.db, this.pid, 'last_active', String(this.now()));
   }
 
   consent(): 'given' | 'declined' | null {
-    const v = getSetting(this.db, 'consent');
+    const v = repo.getPatientSetting(this.db, this.pid, 'consent');
     return v === 'given' || v === 'declined' ? v : null;
   }
 
@@ -149,17 +162,17 @@ export class Assistant {
 
   private logInteraction(texts: string[], parsed: IntentResult | null, intent: string, source: string, success: boolean) {
     const r = this.db.prepare(
-      'INSERT INTO interactions (transcript, alternatives, parsed, intent, source, awaiting, success, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(texts[0] ?? '', JSON.stringify(texts.slice(1)), JSON.stringify(parsed ?? {}), intent, source,
+      'INSERT INTO interactions (patient_id, transcript, alternatives, parsed, intent, source, awaiting, success, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(this.pid, texts[0] ?? '', JSON.stringify(texts.slice(1)), JSON.stringify(parsed ?? {}), intent, source,
       this.awaiting?.kind ?? null, success ? 1 : 0, this.now());
     return Number(r.lastInsertRowid);
   }
 
   private notifyCaregiver(body: string) {
-    const cg = repo.primaryContact(this.db);
+    const cg = repo.primaryContact(this.db, this.pid);
     if (!cg) return;
-    void this.services.message.send('sms', cg, body);
-    void this.services.message.send('whatsapp', cg, body);
+    void this.services.message.send(this.pid, 'sms', cg, body);
+    void this.services.message.send(this.pid, 'whatsapp', cg, body);
   }
 
   // -------------------------------------------------------------------------
@@ -175,8 +188,8 @@ export class Assistant {
       if (m) return { say: hi.reminder(this.elderName, repo.spokenName(m)), listen: true, kind: 'reminder' };
     }
     if (a?.kind === 'mood') return { say: hi.moodAsk(this.elderName), listen: true, kind: 'mood' };
-    const unread = this.db.prepare("SELECT * FROM messages WHERE direction = 'to_elder' AND read_at IS NULL ORDER BY created_at LIMIT 1")
-      .get() as { id: number; sender: string; body: string } | undefined;
+    const unread = this.db.prepare("SELECT * FROM messages WHERE patient_id = ? AND direction = 'to_elder' AND read_at IS NULL ORDER BY created_at LIMIT 1")
+      .get(this.pid) as { id: number; sender: string; body: string } | undefined;
     if (unread) return this.messagePrompt(unread);
     return null;
   }
@@ -200,33 +213,33 @@ export class Assistant {
     if (!m) return;
     this.setAwaiting({ kind: 'reminder', doseId: dose.id });
     const say = again ? hi.reReminder(this.elderName, repo.spokenName(m)) : hi.reminder(this.elderName, repo.spokenName(m));
-    this.bus.send('elder', 'prompt', { say, listen: true, kind: 'reminder' } satisfies Prompt);
+    this.bus.send(elderChannel(this.pid), 'prompt', { say, listen: true, kind: 'reminder' } satisfies Prompt);
   }
 
   /** Daily mood check-in. */
   askMood() {
     this.setAwaiting({ kind: 'mood' });
-    setSetting(this.db, 'mood_asked_date', istParts(this.now()).dateKey);
-    this.bus.send('elder', 'prompt', { say: hi.moodAsk(this.elderName), listen: true, kind: 'mood' } satisfies Prompt);
+    repo.setPatientSetting(this.db, this.pid, 'mood_asked_date', istParts(this.now()).dateKey);
+    this.bus.send(elderChannel(this.pid), 'prompt', { say: hi.moodAsk(this.elderName), listen: true, kind: 'mood' } satisfies Prompt);
   }
 
   private messagePrompt(msg: { id: number; sender: string; body: string }): Prompt {
     this.db.prepare('UPDATE messages SET read_at = ? WHERE id = ?').run(this.now(), msg.id);
     this.setAwaiting({ kind: 'message_reply', messageId: msg.id, from: msg.sender });
-    this.bus.changed('message_read');
+    this.bus.changed(this.pid, 'message_read');
     return { say: hi.messageAnnounce(msg.sender, msg.body), listen: true, kind: 'message' };
   }
 
   /** A family member sent a message from the dashboard. Read it out now if she is not mid-conversation. */
   deliverMessage(sender: string, body: string) {
-    const r = this.db.prepare("INSERT INTO messages (direction, sender, body, created_at) VALUES ('to_elder', ?, ?, ?)")
-      .run(sender, body, this.now());
+    const r = this.db.prepare("INSERT INTO messages (patient_id, direction, sender, body, created_at) VALUES (?, 'to_elder', ?, ?, ?)")
+      .run(this.pid, sender, body, this.now());
     const busy = this.currentAwaiting() && this.awaiting?.kind !== 'message_reply';
-    if (!busy && this.bus.count('elder') > 0) {
+    if (!busy && this.bus.count(elderChannel(this.pid)) > 0) {
       const prompt = this.messagePrompt({ id: Number(r.lastInsertRowid), sender, body });
-      this.bus.send('elder', 'prompt', prompt);
+      this.bus.send(elderChannel(this.pid), 'prompt', prompt);
     }
-    this.bus.changed('message');
+    this.bus.changed(this.pid, 'message');
   }
 
   // -------------------------------------------------------------------------
@@ -243,7 +256,7 @@ export class Assistant {
     if (emergencyText) return this.emergency(emergencyText, null, 'rules');
 
     const ctx = this.parseContext();
-    const vocab = repo.getVocab(this.db);
+    const vocab = repo.getVocab(this.db, this.pid);
 
     // A spoken reply to a family message is captured as-is.
     if (ctx.awaiting === 'message_reply' && this.awaiting) {
@@ -254,11 +267,11 @@ export class Assistant {
         this.logInteraction(clean, r, 'no', 'rules', true);
         return { say: hi.okay, listen: false, intent: 'no' };
       }
-      this.db.prepare("INSERT INTO messages (direction, sender, body, created_at) VALUES ('from_elder', ?, ?, ?)")
-        .run(repo.getElder(this.db).name, clean[0], this.now());
-      const cg = repo.listContacts(this.db).find((c) => c.name === to) ?? repo.primaryContact(this.db);
-      if (cg) void this.services.message.send('whatsapp', cg, `${this.elderName} ji: ${clean[0]}`);
-      this.bus.changed('message_reply');
+      this.db.prepare("INSERT INTO messages (patient_id, direction, sender, body, created_at) VALUES (?, 'from_elder', ?, ?, ?)")
+        .run(this.pid, this.patient.name, clean[0], this.now());
+      const cg = repo.listContacts(this.db, this.pid).find((c) => c.name === to) ?? repo.primaryContact(this.db, this.pid);
+      if (cg) void this.services.message.send(this.pid, 'whatsapp', cg, `${this.elderName} ji: ${clean[0]}`);
+      this.bus.changed(this.pid, 'message_reply');
       this.logInteraction(clean, null, 'message_reply', 'rules', true);
       return { say: `Aapne kaha: ${clean[0]}. ${hi.messageSent(to)}`, listen: false, intent: 'message_reply' };
     }
@@ -279,7 +292,7 @@ export class Assistant {
 
   /** Two layers: rules first (fast, offline), then the LLM for anything the rules are unsure about. */
   private async parse(texts: string[], ctx: ParseContext): Promise<IntentResult> {
-    const vocab = repo.getVocab(this.db);
+    const vocab = repo.getVocab(this.db, this.pid);
     const rules = parseAlternatives(texts, ctx, vocab);
     if (rules.intent !== 'unknown' && rules.confidence >= RULES_CONFIDENT) return rules;
     if (this.llm.name !== 'none') {
@@ -333,7 +346,7 @@ export class Assistant {
   private candidateDoses(medicineIds?: number[]): DoseEvent[] {
     const now = this.now();
     const from = istDayStart(now);
-    return repo.dosesBetween(this.db, from, from + DAY)
+    return repo.dosesBetween(this.db, this.pid, from, from + DAY)
       .filter((d) => d.status === 'pending' || (d.status === 'missed' && d.scheduled_at > now - DUE_BEFORE))
       .filter((d) => !medicineIds || medicineIds.includes(d.medicine_id))
       .sort((a, b) => Math.abs(a.scheduled_at - now) - Math.abs(b.scheduled_at - now));
@@ -404,7 +417,7 @@ export class Assistant {
         }
       }
       this.setAwaiting(null);
-      this.bus.changed('dose_snoozed');
+      this.bus.changed(this.pid, 'dose_snoozed');
       return { say: fromReminder ? hi.snoozed : hi.doseNotYet(names[0]), listen: false, intent: p.intent };
     }
 
@@ -421,7 +434,7 @@ export class Assistant {
     const now = this.now();
     const med = this.medicine(medId);
     const from = istDayStart(now);
-    const today = repo.dosesBetween(this.db, from, from + DAY).filter((d) => d.medicine_id === medId);
+    const today = repo.dosesBetween(this.db, this.pid, from, from + DAY).filter((d) => d.medicine_id === medId);
     const candidates = this.candidateDoses([medId]);
     const lastTaken = today.filter((d) => d.status === 'taken' && d.confirmed_at)
       .sort((a, b) => (b.confirmed_at ?? 0) - (a.confirmed_at ?? 0))[0];
@@ -447,7 +460,7 @@ export class Assistant {
       kind: 'dose', ids: doses.map((d) => d.id), at: now,
       prev: doses.map((d) => ({ status: d.status, confirmed_at: d.confirmed_at, source: d.source })),
     };
-    this.bus.changed('dose');
+    this.bus.changed(this.pid, 'dose');
   }
 
   // -------------------------------------------------------------------------
@@ -457,16 +470,16 @@ export class Assistant {
   private handleSymptom(p: IntentResult): Reply {
     const label = p.entities.symptom ?? 'tabiyat theek nahi';
     const red = !!p.entities.red_flag;
-    const r = this.db.prepare('INSERT INTO symptoms (text, normalized_symptom, red_flag, created_at) VALUES (?, ?, ?, ?)')
-      .run(p.original_text, label, red ? 1 : 0, this.now());
+    const r = this.db.prepare('INSERT INTO symptoms (patient_id, text, normalized_symptom, red_flag, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(this.pid, p.original_text, label, red ? 1 : 0, this.now());
     this.lastSave = { kind: 'symptom', ids: [Number(r.lastInsertRowid)], prev: [], at: this.now() };
-    this.bus.changed('symptom');
+    this.bus.changed(this.pid, 'symptom');
     if (red) {
       // Safety alerts go to family even without data-sharing consent.
-      repo.insertAlert(this.db, 'red_flag_symptom', { symptom: label, text: p.original_text }, this.now());
+      repo.insertAlert(this.db, this.pid, 'red_flag_symptom', { symptom: label, text: p.original_text }, this.now());
       this.notifyCaregiver(hi.smsRedFlag(this.elderName, label, p.original_text));
-      this.bus.changed('alert');
-      const primary = repo.primaryContact(this.db);
+      this.bus.changed(this.pid, 'alert');
+      const primary = repo.primaryContact(this.db, this.pid);
       this.setAwaiting({ kind: 'confirm_call', contactId: primary?.id });
       return { say: hi.redFlag(this.elderName, primary?.name ?? this.caregiverName), listen: true, intent: 'log_symptom' };
     }
@@ -475,16 +488,16 @@ export class Assistant {
 
   private handleMood(p: IntentResult): Reply {
     const mood: MoodLabel = p.entities.mood ?? 'okay';
-    const r = this.db.prepare('INSERT INTO moods (label, text, created_at) VALUES (?, ?, ?)')
-      .run(mood, p.original_text, this.now());
-    setSetting(this.db, 'mood_asked_date', istParts(this.now()).dateKey);
+    const r = this.db.prepare('INSERT INTO moods (patient_id, label, text, created_at) VALUES (?, ?, ?, ?)')
+      .run(this.pid, mood, p.original_text, this.now());
+    repo.setPatientSetting(this.db, this.pid, 'mood_asked_date', istParts(this.now()).dateKey);
     this.lastSave = { kind: 'mood', ids: [Number(r.lastInsertRowid)], prev: [], at: this.now() };
     this.setAwaiting(null);
-    this.bus.changed('mood');
+    this.bus.changed(this.pid, 'mood');
     if (mood === 'low') {
-      checkLowMood(this.db, this.now(), (body) => this.notifyCaregiver(body), this.elderName);
-      this.bus.changed('alert');
-      const primary = repo.primaryContact(this.db);
+      checkLowMood(this.db, this.pid, this.now(), (body) => this.notifyCaregiver(body), this.elderName);
+      this.bus.changed(this.pid, 'alert');
+      const primary = repo.primaryContact(this.db, this.pid);
       this.setAwaiting({ kind: 'confirm_call', contactId: primary?.id });
       return { say: hi.moodLow(primary?.name ?? this.caregiverName), listen: true, intent: 'mood_reply' };
     }
@@ -492,11 +505,11 @@ export class Assistant {
   }
 
   private handleCall(p: IntentResult): Reply {
-    const contacts = repo.listContacts(this.db);
+    const contacts = repo.listContacts(this.db, this.pid);
     let contact: Contact | undefined;
     if (p.meta?.contactId) contact = repo.getContact(this.db, p.meta.contactId);
     if (!contact && p.entities.contact) {
-      const v = repo.getVocab(this.db).contacts;
+      const v = repo.getVocab(this.db, this.pid).contacts;
       const c = matchContact(p.entities.contact, v);
       if (c) contact = repo.getContact(this.db, c.id);
     }
@@ -509,8 +522,8 @@ export class Assistant {
 
   private callContact(contact: Contact): Reply {
     this.setAwaiting(null);
-    void this.services.call.call(contact, `${this.elderName} ji ne phone lagane ko kaha`);
-    this.bus.changed('call');
+    void this.services.call.call(this.pid, contact, `${this.elderName} ji ne phone lagane ko kaha`);
+    this.bus.changed(this.pid, 'call');
     return {
       say: hi.calling(contact.name), listen: false, intent: 'call_contact',
       action: { type: 'call', name: contact.name, phone: contact.phone },
@@ -520,15 +533,15 @@ export class Assistant {
   private handleYesNo(yes: boolean, p: IntentResult): Reply {
     const a = this.currentAwaiting();
     if (a?.kind === 'consent') {
-      setSetting(this.db, 'consent', yes ? 'given' : 'declined');
-      setSetting(this.db, 'consent_text', p.original_text);
-      setSetting(this.db, 'consent_at', String(this.now()));
+      repo.setPatientSetting(this.db, this.pid, 'consent', yes ? 'given' : 'declined');
+      repo.setPatientSetting(this.db, this.pid, 'consent_text', p.original_text);
+      repo.setPatientSetting(this.db, this.pid, 'consent_at', String(this.now()));
       this.setAwaiting(null);
-      this.bus.changed('consent');
+      this.bus.changed(this.pid, 'consent');
       return { say: yes ? hi.consentYes(this.caregiverName) : hi.consentNo(this.caregiverName), listen: false, intent: yes ? 'yes' : 'no' };
     }
     if (a?.kind === 'confirm_call') {
-      const contact = a.contactId ? repo.getContact(this.db, a.contactId) : repo.primaryContact(this.db);
+      const contact = a.contactId ? repo.getContact(this.db, a.contactId) : repo.primaryContact(this.db, this.pid);
       if (yes && contact) return this.callContact(contact);
       this.setAwaiting(null);
       return { say: hi.noCall, listen: false, intent: 'no' };
@@ -557,7 +570,7 @@ export class Assistant {
       if (s.interactionId) this.db.prepare('UPDATE interactions SET corrected = 1 WHERE id = ?').run(s.interactionId);
     });
     this.lastSave = null;
-    this.bus.changed('undo');
+    this.bus.changed(this.pid, 'undo');
     return { say: hi.undone, listen: true, intent: 'undo' };
   }
 
@@ -569,10 +582,10 @@ export class Assistant {
   }
 
   private handleReadMessages(): Reply {
-    const unread = this.db.prepare("SELECT * FROM messages WHERE direction = 'to_elder' AND read_at IS NULL ORDER BY created_at LIMIT 1")
-      .get() as { id: number; sender: string; body: string } | undefined;
-    const msg = unread ?? (this.db.prepare("SELECT * FROM messages WHERE direction = 'to_elder' ORDER BY created_at DESC LIMIT 1")
-      .get() as { id: number; sender: string; body: string } | undefined);
+    const unread = this.db.prepare("SELECT * FROM messages WHERE patient_id = ? AND direction = 'to_elder' AND read_at IS NULL ORDER BY created_at LIMIT 1")
+      .get(this.pid) as { id: number; sender: string; body: string } | undefined;
+    const msg = unread ?? (this.db.prepare("SELECT * FROM messages WHERE patient_id = ? AND direction = 'to_elder' ORDER BY created_at DESC LIMIT 1")
+      .get(this.pid) as { id: number; sender: string; body: string } | undefined);
     if (!msg) return { say: hi.noMessages, listen: false, intent: 'read_messages' };
     const prompt = this.messagePrompt(msg);
     return { say: unread ? prompt.say : `Pichhla sandesh: ${prompt.say}`, listen: true, intent: 'read_messages' };
@@ -590,22 +603,22 @@ export class Assistant {
     const now = this.now();
     this.touch();
     this.setAwaiting(null);
-    const primary = repo.primaryContact(this.db);
-    const open = this.db.prepare("SELECT id FROM alerts WHERE type = 'emergency' AND acknowledged_at IS NULL AND created_at > ? ORDER BY id DESC LIMIT 1")
-      .get(now - 2 * MINUTE) as { id: number } | undefined;
+    const primary = repo.primaryContact(this.db, this.pid);
+    const open = this.db.prepare("SELECT id FROM alerts WHERE patient_id = ? AND type = 'emergency' AND acknowledged_at IS NULL AND created_at > ? ORDER BY id DESC LIMIT 1")
+      .get(this.pid, now - 2 * MINUTE) as { id: number } | undefined;
 
     let alertId: number;
     if (open) {
       alertId = open.id;
     } else {
-      alertId = repo.insertAlert(this.db, 'emergency', { text, location }, now);
-      if (primary) void this.services.call.call(primary, `EMERGENCY: ${this.elderName} ji ne madad maangi`);
+      alertId = repo.insertAlert(this.db, this.pid, 'emergency', { text, location }, now);
+      if (primary) void this.services.call.call(this.pid, primary, `EMERGENCY: ${this.elderName} ji ne madad maangi`);
       this.notifyCaregiver(hi.smsEmergency(this.elderName, location ? this.services.location.mapUrl(location) : null));
     }
     if (location) this.addEmergencyLocation(alertId, location, !open);
     this.logInteraction([text], null, 'emergency', source, true);
     this.bus.send('caregiver', 'emergency', { alertId });
-    this.bus.changed('emergency');
+    this.bus.changed(this.pid, 'emergency');
     return {
       say: hi.emergency(primary?.name ?? this.caregiverName), listen: false, intent: 'emergency',
       action: { type: 'emergency', call: primary ? { name: primary.name, phone: primary.phone } : null, alertId },
@@ -615,7 +628,7 @@ export class Assistant {
   /** Location arrives a moment after the alert (GPS takes time). The first fix is sent to family. */
   addEmergencyLocation(alertId: number, loc: GeoPoint, alreadySent = false) {
     const alert = repo.getAlert(this.db, alertId);
-    if (!alert || alert.type !== 'emergency') return false;
+    if (!alert || alert.type !== 'emergency' || alert.patient_id !== this.pid) return false;
     const hadLocation = !!alert.payload.location;
     this.db.prepare('INSERT INTO locations (alert_id, lat, lng, accuracy, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(alertId, loc.lat, loc.lng, loc.accuracy ?? null, this.now());
@@ -624,19 +637,19 @@ export class Assistant {
     if (!hadLocation && !alreadySent) {
       this.notifyCaregiver(`MedNurse: ${this.elderName} ji ki location: ${payload.map_url}`);
     }
-    this.bus.changed('location');
+    this.bus.changed(this.pid, 'location');
     return true;
   }
 
   /** Caregiver pressed "acknowledge". For emergencies, tell her help is on the way. */
-  acknowledge(alertId: number) {
+  acknowledge(alertId: number, by: string) {
     const alert = repo.getAlert(this.db, alertId);
-    if (!alert || alert.acknowledged_at) return false;
-    this.db.prepare('UPDATE alerts SET acknowledged_at = ? WHERE id = ?').run(this.now(), alertId);
+    if (!alert || alert.acknowledged_at || alert.patient_id !== this.pid) return false;
+    this.db.prepare('UPDATE alerts SET acknowledged_at = ?, acknowledged_by = ? WHERE id = ?').run(this.now(), by, alertId);
     if (alert.type === 'emergency') {
-      this.bus.send('elder', 'prompt', { say: hi.emergencyAck(this.caregiverName), listen: false, kind: 'emergency_ack' } satisfies Prompt);
+      this.bus.send(elderChannel(this.pid), 'prompt', { say: hi.emergencyAck(this.caregiverName), listen: false, kind: 'emergency_ack' } satisfies Prompt);
     }
-    this.bus.changed('ack');
+    this.bus.changed(this.pid, 'ack');
     return true;
   }
 }
@@ -645,14 +658,16 @@ export class Assistant {
  * Low mood rule: alert the caregiver when mood is "low" on 2 or more days within
  * the last 3 days (today and the two before). At most one such alert per day.
  */
-export function checkLowMood(db: DB, now: number, notify: (body: string) => void, elderName: string): boolean {
+export function checkLowMood(db: DB, patientId: number, now: number, notify: (body: string) => void, elderName: string): boolean {
   const from = istDayStart(now) - 2 * DAY;
-  const rows = db.prepare("SELECT created_at FROM moods WHERE label = 'low' AND created_at >= ?").all(from) as { created_at: number }[];
+  const rows = db.prepare("SELECT created_at FROM moods WHERE patient_id = ? AND label = 'low' AND created_at >= ?")
+    .all(patientId, from) as { created_at: number }[];
   const days = new Set(rows.map((r) => istParts(r.created_at).dateKey));
   if (days.size < 2) return false;
-  const recent = db.prepare("SELECT id FROM alerts WHERE type = 'low_mood' AND created_at >= ?").get(istDayStart(now));
+  const recent = db.prepare("SELECT id FROM alerts WHERE patient_id = ? AND type = 'low_mood' AND created_at >= ?")
+    .get(patientId, istDayStart(now));
   if (recent) return false;
-  repo.insertAlert(db, 'low_mood', { days: [...days].sort() }, now);
+  repo.insertAlert(db, patientId, 'low_mood', { days: [...days].sort() }, now);
   notify(hi.smsLowMood(elderName));
   return true;
 }
