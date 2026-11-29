@@ -26,6 +26,7 @@ const CASES: Case[] = [
   { text: 'blood pressure wali dawai le li', intent: 'log_dose', expect: { medicine: 'BP tablet' } },
   { text: 'sugar ki goli kha li hai', intent: 'log_dose', expect: { medicine: 'Sugar tablet', status: 'taken' } },
   { text: 'शुगर वाली दवाई ले ली', intent: 'log_dose', expect: { medicine: 'Sugar tablet', status: 'taken' } },
+  { text: 'raat wali cholesterol ki goli kha li', intent: 'log_dose', expect: { medicine: 'Cholesterol tablet', status: 'taken' } },
   { text: 'maine thyroid ki dawai le liya', intent: 'log_dose', expect: { medicine: 'Thyroid tablet' } },
   { text: 'थायराइड की गोली खा ली', intent: 'log_dose', expect: { medicine: 'Thyroid tablet' } },
   { text: 'calcium wali tablet kha chuki hoon', intent: 'log_dose', expect: { medicine: 'Calcium' } },

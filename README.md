@@ -28,7 +28,7 @@ The first run creates `server/data/mednurse.db` with demo data: Kamla Devi, her 
 |---|---|
 | `npm run dev` | API on :3001 (auto-restart) plus the Vite client on :5173 |
 | `npm start` | Builds the client and serves everything from :3001 |
-| `npm test` | 128 tests: intent phrases, emergency detection, scheduler, dose logic, LLM fallback |
+| `npm test` | 129 tests: intent phrases, emergency detection, scheduler, dose logic, LLM fallback |
 | `npm run typecheck` | TypeScript check of shared, server and client code |
 | `npm run seed` | Wipes the database and reloads the demo data |
 
