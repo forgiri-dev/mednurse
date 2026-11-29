@@ -45,6 +45,30 @@ The first run creates `server/data/mednurse.db` with demo data: Kamla Devi, her 
 
 To try it without a microphone, open `/elder/demo-kamla?debug=1`. A small "type what she would say" box appears under the button. It is for demos only.
 
+### With Docker
+
+Requirements: Docker Desktop (or Docker Engine with the Compose plugin). Node.js is not needed.
+
+```bash
+docker compose up --build
+```
+
+- The first run builds the image (about 1–2 minutes). Then open http://localhost:3001: the elder app is at `/elder/demo-kamla`, the dashboard at `/caregiver` and the admin panel at `/admin`.
+- **Data persists.** The database lives in the `mednurse-data` Docker volume, so it survives `docker compose down`, restarts and rebuilds. The demo data is created only on the very first start.
+- **Settings.** Copy `.env.example` to `.env` and edit it; Compose reads it automatically. Set `ADMIN_PIN` and `CAREGIVER_PIN` before anyone else can reach the port. `HOST_PORT` changes the port on your computer (default 3001).
+
+| Command | What it does |
+|---|---|
+| `docker compose up --build -d` | Build and start in the background |
+| `docker compose logs -f` | Follow the server log |
+| `docker compose down` | Stop (data is kept) |
+| `docker compose exec mednurse node server/src/db/seed.ts` | Reload the demo data (wipes current data) |
+| `docker compose down -v` | Stop and **delete all data** |
+
+The container runs as a non-root user, has a health check on `/api/health`, and restarts itself unless you stop it. The microphone and location work on `localhost`; to use a phone, put HTTPS in front of it (see the next section).
+
+On Windows, if the build stops with `additional privileges requested: pass "--allow=fs.read=Dockerfile"`, your terminal has opened the folder with a lowercase drive letter (`c:\...`), which VS Code sometimes does. Run `cd C:\path\to\mednurse`, with a capital `C`, and try again.
+
 ### On an Android phone
 
 The microphone and location only work on a secure origin (HTTPS or localhost). Use either of these free options:
