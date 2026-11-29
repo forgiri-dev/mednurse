@@ -12,19 +12,21 @@ Constraint: **everything must be free** — no paid APIs, no paid hosting, no pa
 | Concern | Choice | Why it is free / fits |
 |---|---|---|
 | Frontend | React 18 + Vite + `vite-plugin-pwa` | Open source. Two routes: `/elder`, `/caregiver`. |
-| Backend | Node.js 20+ + Express + TypeScript (`tsx` for dev) | Open source, one language across the repo. |
-| Database | SQLite via `better-sqlite3` | File-based, zero setup, prebuilt Windows binaries. |
+| Backend | Node.js 22.13+ + Express + TypeScript (Node's built-in type stripping) | Open source, one language across the repo, no build step for the server. |
+| Database | SQLite via Node's built-in `node:sqlite` | File-based, zero setup, no native module to compile. |
 | Realtime | Server-Sent Events (SSE) | Built into browsers. Meets "dashboard updates within 5 s". |
 | Scheduler | In-process interval job (every 15 s) | No external cron or queue service needed. |
 | Speech-to-text | Web Speech API `SpeechRecognition`, `lang="hi-IN"` | Free in Chrome (desktop and Android). Hidden behind a `SpeechToText` interface. |
 | Text-to-speech | `speechSynthesis`, Hindi voice, rate 0.85 | Free, built into the browser. Hidden behind a `TextToSpeech` interface. |
 | Intent layer 1 | Local rule matcher (keywords + regex) | Runs offline, in the browser **and** the server. |
-| Intent layer 2 | Optional LLM behind an `LlmProvider` interface | Default **off**. Free options: Ollama (local, fully free), Google Gemini free tier, Groq free tier. 3 s timeout, then fall back to rules. |
+| Intent layer 2 | Optional LLM behind an `LlmProvider` interface | **Google Gemini free tier** (chosen). Off when no key is set. 3 s timeout, then fall back to rules. |
 | PDF export | Printable HTML page + `window.print()` ("Save as PDF") | No PDF library or service needed. |
 | Telephony / SMS / WhatsApp / news / music | Mock services behind interfaces | Spec puts real telephony out of scope. `tel:` link for the call. |
 | Location | Browser Geolocation API | Free. |
 | Tests | Vitest | Open source. |
 | Phone testing over HTTPS | `@vitejs/plugin-basic-ssl` or a free Cloudflare quick tunnel (`cloudflared tunnel --url`) | Mic and Geolocation need a secure context on Android. |
+
+> Status (29 Nov 2026): implemented. See README.md, DEMO.md and LIMITATIONS.md. File names below were the plan; the final layout is in README.md.
 | Optional hosting | Render free web service (Express serves the built client) | Free tier. SQLite resets on redeploy, which is acceptable for a demo. |
 
 The app works fully with **no API keys at all**. The LLM only improves understanding of unusual phrasing.
