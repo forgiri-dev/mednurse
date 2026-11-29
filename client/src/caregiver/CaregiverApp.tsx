@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import './caregiver.css';
 import { api } from '../api.ts';
 import { Dashboard } from './Dashboard.tsx';
@@ -29,6 +29,10 @@ export function CaregiverApp() {
 function Login({ onLogin }: { onLogin: (token: string) => void }) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+  const [defaultPin, setDefaultPin] = useState(false);
+  useEffect(() => {
+    api<{ defaultPin: boolean }>('/api/health').then((h) => setDefaultPin(h.defaultPin)).catch(() => {});
+  }, []);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
@@ -36,7 +40,7 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
       const r = await api<{ token: string }>('/api/login', { body: { pin } });
       onLogin(r.token);
     } catch {
-      setError('That PIN did not work. The demo PIN is 1234.');
+      setError(defaultPin ? 'That PIN did not work. The demo PIN is 1234.' : 'That PIN did not work.');
     }
   };
   return (
@@ -50,7 +54,7 @@ function Login({ onLogin }: { onLogin: (token: string) => void }) {
           onChange={(e) => setPin(e.target.value)} autoFocus />
         {error && <p className="error" role="alert">{error}</p>}
         <button type="submit" className="btn btn-primary">Open dashboard</button>
-        <p className="muted small">Demo login only. Production needs real accounts (see LIMITATIONS.md).</p>
+        <p className="muted small">{defaultPin ? 'Demo PIN: 1234. ' : ''}Demo login only. Production needs real accounts (see LIMITATIONS.md).</p>
       </form>
     </main>
   );

@@ -44,6 +44,8 @@ export function createApp(deps: AppDeps) {
   };
 
   const app = express();
+  // Behind Render's (or any) proxy, use the client IP from X-Forwarded-For for rate limiting.
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '50kb' }));
 
   // --- Caregiver demo auth -------------------------------------------------
@@ -56,14 +58,28 @@ export function createApp(deps: AppDeps) {
     res.status(401).json({ error: 'login required' });
   };
 
+  // A short PIN on a public URL can be guessed, so allow 5 wrong tries per IP per 15 minutes.
+  const failures = new Map<string, { count: number; until: number }>();
   app.post('/api/login', (req, res) => {
-    if (String(req.body?.pin ?? '') !== config.caregiverPin) return res.status(401).json({ error: 'wrong PIN' });
+    const ip = req.ip ?? 'unknown';
+    const now = Date.now();
+    const f = failures.get(ip);
+    if (f && f.until > now && f.count >= 5) return res.status(429).json({ error: 'too many tries, wait 15 minutes' });
+    if (String(req.body?.pin ?? '') !== config.caregiverPin) {
+      const next = f && f.until > now ? { count: f.count + 1, until: f.until } : { count: 1, until: now + 15 * MINUTE };
+      failures.set(ip, next);
+      return res.status(401).json({ error: 'wrong PIN' });
+    }
+    failures.delete(ip);
     const token = randomBytes(18).toString('base64url');
     tokens.add(token);
     res.json({ token });
   });
 
-  app.get('/api/health', (_req, res) => res.json({ ok: true, llm: llm.name, now: clock.now() }));
+  // defaultPin lets the login page show the demo PIN hint only while the PIN is still the default.
+  app.get('/api/health', (_req, res) => res.json({
+    ok: true, llm: llm.name, now: clock.now(), defaultPin: config.caregiverPin === '1234',
+  }));
 
   // --- Elder app ------------------------------------------------------------
   app.get('/api/elder/state', (_req, res) => {

@@ -43,6 +43,21 @@ The microphone and location only work on a secure origin (HTTPS or localhost). U
 
 In Chrome, use **Add to Home screen** to install the elder app.
 
+### Deploy free on Render
+
+[render.yaml](render.yaml) describes one free web service that serves both the API and the built client over HTTPS, so the microphone and location work on phones.
+
+1. Sign in at https://render.com with the GitHub account that owns the repo. No card is needed for the free plan.
+2. Choose **New → Blueprint**, pick this repository, and confirm.
+3. When asked, set `CAREGIVER_PIN` (do not use 1234 on a public URL). `GEMINI_API_KEY` is optional.
+4. Wait for the first build (about 3–5 minutes), then open `https://<service-name>.onrender.com/elder`.
+
+Every push to `main` redeploys automatically. Free-plan limits:
+
+- **Sleep:** the service sleeps after 15 minutes without traffic. The next visit takes up to a minute to wake it, and no reminders fire while it sleeps. To keep it awake for a demo, add a free monitor (for example cron-job.org or UptimeRobot) that requests `/api/health` every 10 minutes. One always-on service fits inside Render's 750 free hours a month.
+- **Data:** the disk is wiped on every restart and deploy, so the app starts again with fresh demo data. This is fine for a demo, not for real use.
+- **Login:** five wrong PIN tries from one IP lock the login for 15 minutes.
+
 ### Turning on Gemini (optional, free tier)
 
 The app understands everything in the demo with local rules alone. Gemini helps with unusual phrasing.

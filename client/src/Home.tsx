@@ -12,7 +12,7 @@ export function Home() {
         </a>
         <a className="home-card" href="/caregiver">
           <strong>Caregiver dashboard</strong>
-          <span>Doses, mood, symptoms and alerts. Demo PIN: 1234.</span>
+          <span>Doses, mood, symptoms and alerts. Needs the caregiver PIN.</span>
         </a>
       </div>
       <p className="home-note">Best in Chrome (desktop or Android). Allow the microphone when asked.</p>

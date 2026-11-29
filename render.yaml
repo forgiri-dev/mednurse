@@ -1,0 +1,26 @@
+# Render Blueprint: one free web service that serves the API and the built client.
+# Deploy: Render dashboard → New → Blueprint → pick this repo.
+# Free plan notes: the service sleeps after 15 minutes without traffic, and its disk
+# is wiped on every restart or deploy (the demo data is re-seeded automatically).
+services:
+  - type: web
+    name: mednurse
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: node --disable-warning=ExperimentalWarning server/src/index.ts
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # Asked for when you create the Blueprint. Do not use 1234 on a public URL.
+      - key: CAREGIVER_PIN
+        sync: false
+      - key: LLM_PROVIDER
+        value: gemini
+      # Optional. Leave empty to run with local rules only.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DEMO_MODE
+        value: "1"
