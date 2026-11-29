@@ -1,0 +1,177 @@
+/*
+ * Elder screen. Fixed high-contrast theme (not following the system dark mode):
+ * text never below 28px, one button taking about half the screen height.
+ */
+.elder {
+  --e-bg: #fff8ec;
+  --e-text: #141414;
+  --e-text-2: #3d3d3d;
+  --e-idle: #1f4e9a;
+  --e-listen: #0d6b33;
+  --e-think: #7a4f00;
+  --e-speak: #5b2c83;
+  --e-done: #0d6b33;
+  --e-music: #7a2f12;
+  --e-danger: #a3001b;
+
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  background: var(--e-bg);
+  color: var(--e-text);
+  font-size: 30px;
+  line-height: 1.3;
+  text-align: center;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  color-scheme: light;
+}
+
+.elder-top { width: 100%; }
+.elder-greet { margin: 4px 0 0; font-size: 34px; font-weight: 700; }
+.elder-offline {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #fde8c8;
+  font-size: 28px;
+}
+
+.mic {
+  flex: none;
+  width: min(86vw, 52dvh, 460px);
+  height: min(86vw, 52dvh, 460px);
+  min-height: 40dvh;
+  min-width: 40dvh;
+  max-width: 92vw;
+  max-height: 92vw;
+  border: none;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #fff;
+  background: var(--e-idle);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25), inset 0 -8px 0 rgb(0 0 0 / 0.15);
+  cursor: pointer;
+  transition: background-color 0.25s, transform 0.1s;
+  position: relative;
+  touch-action: manipulation;
+}
+.mic:active { transform: scale(0.97); }
+.mic:focus-visible { outline: 6px solid #f5b800; outline-offset: 6px; }
+.mic-icon { width: 42%; height: 42%; }
+.mic-icon svg { width: 100%; height: 100%; }
+.mic-label { font-size: 32px; font-weight: 700; padding: 0 12%; }
+
+.mic-listening { background: var(--e-listen); }
+.mic-thinking { background: var(--e-think); }
+.mic-speaking { background: var(--e-speak); }
+.mic-done { background: var(--e-done); }
+.mic-music { background: var(--e-music); }
+
+/* Listening: a calm pulsing ring so she knows it is her turn. */
+.mic-listening::after,
+.mic-attention::after {
+  content: '';
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  border: 10px solid currentColor;
+  color: var(--e-listen);
+  opacity: 0.5;
+  animation: mic-pulse 1.6s ease-out infinite;
+}
+.mic-attention::after { color: #f5b800; opacity: 0.8; }
+.mic-thinking .mic-icon { animation: mic-breathe 1.2s ease-in-out infinite; }
+
+@keyframes mic-pulse {
+  from { transform: scale(0.96); opacity: 0.7; }
+  to { transform: scale(1.12); opacity: 0; }
+}
+@keyframes mic-breathe {
+  50% { opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mic-listening::after, .mic-attention::after, .mic-thinking .mic-icon { animation: none; }
+}
+
+.elder-text { width: 100%; max-width: 760px; min-height: 3em; }
+.elder-text p { margin: 0; overflow-wrap: anywhere; }
+.said { font-size: 32px; font-weight: 600; }
+.heard { font-size: 30px; color: var(--e-text-2); font-style: italic; }
+
+/* Emergency */
+.elder.is-emergency { background: #ffe9ec; }
+.elder-emergency {
+  width: 100%;
+  max-width: 760px;
+  padding: 18px;
+  border-radius: 20px;
+  background: var(--e-danger);
+  color: #fff;
+}
+.elder-emergency p { margin: 4px 0; font-size: 28px; }
+.elder-emergency .big { font-size: 40px; font-weight: 800; }
+
+/* Mocked call screen. Tap anywhere to close; no small controls. */
+.call-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  background: #0d2b1a;
+  color: #fff;
+}
+.call-emergency { background: #8c0016; }
+.call-alarm { margin: 0 0 12px; font-size: 40px; font-weight: 800; }
+.call-ring {
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  background: #1f9d55;
+  box-shadow: 0 0 0 0 rgb(31 157 85 / 0.6);
+  animation: ring 1.4s ease-out infinite;
+}
+@keyframes ring {
+  to { box-shadow: 0 0 0 60px rgb(31 157 85 / 0); }
+}
+.call-name { margin: 16px 0 0; font-size: 48px; font-weight: 800; }
+.call-status { margin: 0; font-size: 32px; }
+.call-note { margin: 0; font-size: 28px; opacity: 0.8; }
+.call-dial {
+  margin-top: 16px;
+  padding: 18px 40px;
+  border-radius: 999px;
+  background: #fff;
+  color: #0d2b1a;
+  font-size: 30px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* Demo-only typing box (?debug=1). Not part of the elder experience. */
+.elder-debug {
+  width: 100%;
+  max-width: 560px;
+  margin-top: auto;
+  padding: 12px;
+  border: 2px dashed #b9a98a;
+  border-radius: 12px;
+  font-size: 16px;
+  text-align: left;
+}
+.elder-debug label { display: block; margin-bottom: 6px; color: var(--e-text-2); }
+.elder-debug div { display: flex; gap: 8px; }
+.elder-debug input { flex: 1; min-width: 0; padding: 10px; font-size: 18px; border: 1px solid #b9a98a; border-radius: 8px; }
+.elder-debug button { padding: 10px 16px; font-size: 18px; border: none; border-radius: 8px; background: var(--e-idle); color: #fff; }

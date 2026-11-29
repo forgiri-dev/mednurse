@@ -64,12 +64,13 @@ export interface Strings {
   smsRedFlag(elder: string, symptom: string, words: string): string;
 }
 
-/** "9 baje", "8 baj kar 30 minute". 24h input, 12h speech. */
+/** "subah 9 baje", "shaam 5 baj kar 24 minute". 24h input, 12h speech with the part of the day. */
 export function spokenTime(hours: number, minutes: number): string {
   const h12 = hours % 12 === 0 ? 12 : hours % 12;
-  if (minutes === 0) return `${h12} baje`;
-  if (minutes === 30) return `saadhe ${h12} baje`;
-  return `${h12} baj kar ${minutes} minute`;
+  const part = hours >= 4 && hours < 12 ? 'subah' : hours >= 12 && hours < 16 ? 'dopahar' : hours >= 16 && hours < 20 ? 'shaam' : 'raat';
+  if (minutes === 0) return `${part} ${h12} baje`;
+  if (minutes === 30) return `${part} saadhe ${h12} baje`;
+  return `${part} ${h12} baj kar ${minutes} minute`;
 }
 
 function list(items: string[]): string {
@@ -137,7 +138,7 @@ export const hi: Strings = {
 
   smsMissed: (elder, med, time) => `MedNurse: ${elder} ji ne ${time} ki ${med} abhi tak nahi li hai.`,
   smsEmergency: (elder, url) =>
-    `MedNurse EMERGENCY: ${elder} ji ne madad maangi hai.${url ? ` Location: ${url}` : ' Location nahi mili.'}`,
+    `MedNurse EMERGENCY: ${elder} ji ne madad maangi hai.${url ? ` Location: ${url}` : ' Location agle sandesh mein aayegi.'}`,
   smsLowMood: (elder) => `MedNurse: ${elder} ji ka mann pichhle kuch dinon se udaas hai. Unse baat kar lijiye.`,
   smsRedFlag: (elder, symptom, words) =>
     `MedNurse: ${elder} ji ne "${words}" kaha (${symptom}). Kripya unse turant baat kijiye.`,
