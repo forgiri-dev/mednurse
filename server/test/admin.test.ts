@@ -62,6 +62,12 @@ describe('logins', () => {
   });
 });
 
+it('the admin panel stays locked on a hosted server until ADMIN_PIN is set', () => {
+  expect(loadConfig({ RENDER: 'true' }).adminPin).toBe('');
+  expect(loadConfig({ RENDER: 'true', ADMIN_PIN: '7391' }).adminPin).toBe('7391');
+  expect(loadConfig({}).adminPin).toBe('0000');
+});
+
 describe('caregiver scope', () => {
   it('a caregiver sees only linked patients; the admin sees everyone', async () => {
     const rahul = await caregiverToken('+910000000001', '1234');

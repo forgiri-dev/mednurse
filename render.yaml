@@ -14,7 +14,9 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
-      # Asked for when you create the Blueprint. Do not use 1234 on a public URL.
+      # Asked for when you create the Blueprint. Do not use 0000 / 1234 on a public URL.
+      - key: ADMIN_PIN
+        sync: false
       - key: CAREGIVER_PIN
         sync: false
       - key: LLM_PROVIDER

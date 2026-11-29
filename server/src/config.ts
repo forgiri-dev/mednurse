@@ -18,7 +18,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     port: Number(env.PORT ?? 3001),
     caregiverPin: env.CAREGIVER_PIN ?? '1234',
-    adminPin: env.ADMIN_PIN ?? '0000',
+    // On a hosted service (Render sets RENDER) there is no default: the admin panel stays
+    // locked until ADMIN_PIN is set, so a public URL never accepts the demo PIN.
+    adminPin: env.ADMIN_PIN || (env.RENDER ? '' : '0000'),
     llmProvider: provider === 'gemini' && env.GEMINI_API_KEY ? 'gemini' : 'none',
     geminiApiKey: env.GEMINI_API_KEY ?? '',
     geminiModel: env.GEMINI_MODEL || 'gemini-flash-latest',

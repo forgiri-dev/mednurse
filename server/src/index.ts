@@ -23,5 +23,6 @@ app.listen(config.port, () => {
   console.log(`  LLM layer: ${config.llmProvider === 'gemini' ? `Gemini (${config.geminiModel})` : 'off (rules only)'}`);
   console.log(`  Demo mode: ${config.demoMode ? 'on' : 'off'}`);
   if (config.adminPin === '0000') console.log('  Admin PIN is the default 0000. Set ADMIN_PIN before exposing this server.');
+  if (!config.adminPin) console.log('  Admin panel is locked until ADMIN_PIN is set.');
   if (config.caregiverPin === '1234') console.log("  Rahul's demo PIN is the default 1234. Set CAREGIVER_PIN before exposing this server.");
 });

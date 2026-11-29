@@ -20,6 +20,7 @@ export function adminRoutes(ctx: AppCtx): Router {
 
   r.post('/api/admin/login', (req, res) => {
     const ip = req.ip ?? 'unknown';
+    if (!config.adminPin) return res.status(503).json({ error: 'admin panel is locked: set ADMIN_PIN on the server' });
     if (limiter.blocked(ip)) return res.status(429).json({ error: 'too many tries, wait 15 minutes' });
     if (String(req.body?.pin ?? '') !== config.adminPin) {
       limiter.fail(ip);
