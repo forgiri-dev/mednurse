@@ -6,8 +6,8 @@ This demo takes about 10 minutes. It follows the 7 steps in the brief (section 9
 
 1. Run `npm run dev`, or `npm start` for a single port.
 2. Reset the data: run `npm run seed`, or press **Reset demo data** on the dashboard.
-3. **Elder screen:** open `/elder` in Chrome, on a phone or in a narrow window. Allow the microphone. If you have no microphone, use `/elder?debug=1` and type the sentences instead.
-4. **Caregiver screen:** open `/caregiver` in a second window or on a laptop and log in with PIN `1234`. Keep both screens visible.
+3. **Elder screen:** open `/elder/demo-kamla` in Chrome, on a phone or in a narrow window. Allow the microphone. If you have no microphone, use `/elder/demo-kamla?debug=1` and type the sentences instead.
+4. **Caregiver screen:** open `/caregiver` in a second window or on a laptop and log in as Rahul: phone `+910000000001`, PIN `1234`. Keep both screens visible.
 5. **Consent:** tap the big button. MedNurse greets her and asks for permission to share her data with Rahul. Say **"haan"**. The dashboard switches from "Waiting for permission" to her full data within a second.
 
 The **Demo controls** card is at the bottom of the dashboard.
@@ -67,6 +67,16 @@ Emergency works offline too: detection runs on the phone, and the request is que
 2. Say **"aaj mann theek nahi"**.
 3. MedNurse replies with sympathy and offers to call Rahul. Say **"nahi"** or **"haan"**.
 4. The dashboard mood strip shows today as **Low**. The seed data has a low day yesterday, so a **Low mood on 2 of the last 3 days** alert also appears.
+
+## 8. Admin panel (many families)
+
+1. Open `/admin` and log in with PIN `0000`. The overview shows both demo patients (Kamla Devi and Ramesh Kumar), three caregivers, live counts and every open alert. An emergency from step 6 appears at the top.
+2. **Caregivers → Add caregiver:** Vikram, `+91 00000 00009`, PIN `4321`.
+3. **Patients → Add patient:** Shanti Bai, 80, Indore. Pick Vikram as the main caregiver with relation "son".
+4. Press **Copy elder link** on Shanti Bai and open it in another window. She is greeted by name, and "beta ko phone lagao" calls Vikram.
+5. Log in at `/caregiver` as Vikram. He sees only Shanti Bai. Rahul still sees only Kamla Devi.
+6. Back in the admin panel, use **More → Disable** on Shanti Bai. Her elder screen says MedNurse is switched off, and Vikram loses access. **Enable** brings both back.
+7. **Activity log** lists every change you just made.
 
 ## Extras
 
