@@ -1,0 +1,38 @@
+{
+  "name": "mednurse",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MedNurse: a voice-first medicine and daily-life companion for elderly Hindi speakers, with a caregiver dashboard.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c blue,magenta \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning --watch server/src/index.ts",
+    "dev:client": "vite",
+    "build": "vite build",
+    "start": "npm run build && node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/src/index.ts",
+    "seed": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/src/db/seed.ts --reset",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.0.7",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}
