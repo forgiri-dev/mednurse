@@ -14,12 +14,12 @@ export interface Recipient {
 }
 
 export interface CallService {
-  /** Start a call to a family member. Returns a reference for logging. */
-  call(to: Recipient, reason: string): Promise<{ ok: boolean; ref: string }>;
+  /** Start a call to a family member on behalf of a patient. Returns a reference for logging. */
+  call(patientId: number, to: Recipient, reason: string): Promise<{ ok: boolean; ref: string }>;
 }
 
 export interface MessageService {
-  send(channel: 'sms' | 'whatsapp', to: Recipient, body: string): Promise<void>;
+  send(patientId: number, channel: 'sms' | 'whatsapp', to: Recipient, body: string): Promise<void>;
 }
 
 export interface NewsService {
@@ -65,8 +65,8 @@ export class MockCallService implements CallService {
   private clock: Clock;
   constructor(db: DB, clock: Clock) { this.db = db; this.clock = clock; }
 
-  async call(to: Recipient, reason: string) {
-    insertOutbox(this.db, 'call', `${to.name} (${to.phone})`, reason, this.clock.now());
+  async call(patientId: number, to: Recipient, reason: string) {
+    insertOutbox(this.db, patientId, 'call', `${to.name} (${to.phone})`, reason, this.clock.now());
     console.log(`[mock call] → ${to.name} ${to.phone}: ${reason}`);
     return { ok: true, ref: `mock-call-${this.clock.now()}` };
   }
@@ -77,8 +77,8 @@ export class MockMessageService implements MessageService {
   private clock: Clock;
   constructor(db: DB, clock: Clock) { this.db = db; this.clock = clock; }
 
-  async send(channel: 'sms' | 'whatsapp', to: Recipient, body: string) {
-    insertOutbox(this.db, channel, `${to.name} (${to.phone})`, body, this.clock.now());
+  async send(patientId: number, channel: 'sms' | 'whatsapp', to: Recipient, body: string) {
+    insertOutbox(this.db, patientId, channel, `${to.name} (${to.phone})`, body, this.clock.now());
     console.log(`[mock ${channel}] → ${to.name} ${to.phone}: ${body}`);
   }
 }
